@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - Les données d’exécution restent sous `~/.coding-agent-telegram`
 - Les dossiers existants peuvent exiger une confirmation de confiance avant les opérations Git modifiantes
 - Le serveur n’effectue aucun appel externe caché. Vous gardez le contrôle.
-- Fonctionne bien avec le mode sandbox de Codex, sans devoir accorder `danger-full-access`
+- Exécute Codex dans sa sandbox par défaut (`workspace-write`), sans devoir accorder `danger-full-access`. La sandbox bloque les écritures dans `.git`, l’accès réseau et les écritures hors du projet ; voir la FAQ pour ce que cela implique et comment le modifier
 - L’intégration Claude Code prend en charge des modes de permission configurables ainsi que des listes d’autorisation/interdiction d’outils
    </td>
    <td width="35%" valign="top">
@@ -444,11 +444,11 @@ Le bot accepte actuellement :
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Mode d’approbation transmis à Codex. Défaut : <code>never</code>.</td>
+    <td>Politique d’approbation transmise à Codex à chaque exécution (<code>-c approval_policy=…</code>). Elle remplace <code>~/.codex/config.toml</code>. Défaut : <code>never</code>, ce qui signifie que Codex ne <i>demande</i> jamais à sortir de la sandbox, donc tout ce que la sandbox bloque échoue immédiatement. Cela ne lève <b>aucune</b> restriction de la sandbox. <code>on-request</code> permet à Codex de demander une escalade, qui est alors tranchée par l’<code>approvals_reviewer</code> de votre config Codex ; cette app ne transmet jamais les demandes d’approbation à Telegram. Voir <i>« Pourquoi Codex ne peut-il pas créer de branche… »</i> dans la FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>Mode sandbox transmis à Codex. Défaut : <code>workspace-write</code>.</td>
+    <td>Mode sandbox transmis à Codex à chaque exécution (<code>-c sandbox_mode=…</code>). Il remplace <code>~/.codex/config.toml</code>. Valeurs possibles : <code>read-only</code>, <code>workspace-write</code>, <code>danger-full-access</code>. Défaut : <code>workspace-write</code> : l’écriture n’est autorisée que dans le dossier du projet et les dossiers temporaires ; <code>.git</code> reste en lecture seule et l’accès réseau est désactivé. La création d’une nouvelle session s’exécute toujours en <code>read-only</code>, quelle que soit cette valeur.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -745,6 +745,52 @@ Les versions du paquet sont dérivées des tags Git.
 - version stable PyPI : `v2026.3.26`
 
 ## ❓ FAQ / Dépannage
+
+<details>
+<summary><b>Pourquoi Codex ne peut-il pas créer de branche, faire un commit ou lancer Gradle/SwiftPM depuis Telegram, alors que <code>codex</code> dans mon terminal y arrive ?</b></summary>
+
+Parce que cette app exécute Codex avec une politique fixe qui, en pratique, est plus stricte que votre terminal, même si la sandbox elle-même est identique.
+
+À chaque exécution de Codex, cette app passe `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, ce qui **remplace** tout ce qui se trouve dans `~/.codex/config.toml`. Les valeurs par défaut sont `never` et `workspace-write`.
+
+**Ce que `workspace-write` autorise**
+
+| | Autorisé ? |
+|---|---|
+| Lire n'importe quel fichier | Oui |
+| Écrire dans le dossier du projet, `/tmp`, `$TMPDIR` | Oui |
+| Écrire dans le `.git` du projet (créer une branche, faire un commit, `git worktree add`) | **Non**, `.git` est en lecture seule |
+| Écrire dans `.codex`, `.agents` du projet | Non |
+| Écrire n'importe où dans votre dossier personnel (par ex. `~/.gradle`, `~/Library/Caches`, `~/.cache`, `~/.pyenv/shims`) | Non |
+| Accès réseau, y compris les sockets locaux | Non |
+
+**Ce que signifie `never`**
+
+`never` ne veut **pas** dire « jamais bloqué ». Cela veut dire que Codex n'a jamais le droit de *demander* plus que ce que la sandbox lui accorde. Toute action bloquée échoue donc immédiatement. Symptômes typiques dans une session Codex :
+
+- Codex indique n'avoir qu'un accès en lecture seule à `.git` et ne pas pouvoir créer de branche ni faire de commit
+- Gradle : `Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM : `… is not accessible or not writable, disabling user-level cache features`, puis `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**Pourquoi votre terminal n'est pas concerné**
+
+Une session `codex` interactive tourne normalement avec la même sandbox `workspace-write`, mais avec `approval_policy=on-request`. Quand une commande a besoin de plus (une écriture dans `.git`, un téléchargement, un cache hors du projet), Codex la relance avec une demande d'escalade. Si votre `~/.codex/config.toml` définit un reviewer automatique, par exemple `approvals_reviewer = "guardian_subagent"`, ce reviewer approuve ou refuse la demande et vous ne voyez jamais d'invite. Le terminal sort donc *bel et bien* de la sandbox ; il le fait simplement en silence. Avec `never`, ce chemin n'existe pas.
+
+**Choisir un réglage**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Invites dans Telegram | Peut sortir de la sandbox ? |
+|---|---|---|
+| `never` + `workspace-write` (défaut) | Aucune | Non. Les actions bloquées échouent. |
+| `on-request` + `workspace-write` | Aucune (cette app ne transmet pas les invites) | Seulement si votre config Codex a un `approvals_reviewer` qui approuve la demande. Sans cela, rien ne peut l'approuver : considérez-la donc comme non approuvée. |
+| `never` + `danger-full-access` | Aucune | Il n'y a pas de sandbox. Codex peut faire tout ce que votre compte utilisateur peut faire. |
+
+`on-request` donne à Codex *plus* de latitude que `never`, pas moins : même sandbox, plus une porte de sortie quand le reviewer est d'accord. Choisissez `on-request` si vous voulez que le bot se comporte comme votre terminal et que vous comptez déjà sur un reviewer automatique de ce côté-là. Choisissez `danger-full-access` uniquement pour des projets et des prompts en lesquels vous avez entièrement confiance.
+
+**Vérifier ce qui s'est passé dans une session**
+
+Les logs de session Codex se trouvent dans `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl`. Cherchez dans le fichier `Operation not permitted` ou `not writable` pour trouver les refus de la sandbox, et `require_escalated` pour trouver les demandes d'escalade. Les entrées `turn_context` indiquent l'`approval_policy` et la sandbox avec lesquelles un tour s'est réellement exécuté.
+</details>
 
 <details>
 <summary><b>Pourquoi <code>claude --resume</code> dans un terminal classique n'affiche-t-il aucune session créée depuis Telegram ?</b></summary>

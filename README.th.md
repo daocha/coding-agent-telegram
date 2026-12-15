@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - ข้อมูล runtime ของแอปเก็บไว้ใต้ `~/.coding-agent-telegram`
 - โฟลเดอร์ที่มีอยู่เดิมอาจต้องยืนยัน trust ก่อนทำ Git operation ที่มีการแก้ไข
 - เซิร์ฟเวอร์ไม่มีการเรียกใช้งานภายนอกแบบซ่อน ทุกอย่างยังอยู่ในการควบคุมของคุณ
-- ทำงานร่วมกับ Codex Sandbox mode ได้ดี โดยไม่ต้องให้สิทธิ์ `danger-full-access`
+- โดยค่าเริ่มต้นจะรัน Codex ภายใน sandbox (`workspace-write`) จึงไม่ต้องให้สิทธิ์ `danger-full-access` sandbox จะบล็อกการเขียนลง `.git`, การเข้าถึง network และการเขียนนอก project ดู FAQ ว่าหมายความว่าอย่างไรและเปลี่ยนได้อย่างไร
 - การเชื่อมต่อกับ Claude Code รองรับการกำหนด permission mode และรายการ allow/deny ของ tools ได้
    </td>
    <td width="35%" valign="top">
@@ -440,11 +440,11 @@ https://api.telegram.org/bot<BOT_TOKEN>/getUpdates
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>โหมด approval ที่ส่งให้ Codex ค่าเริ่มต้น: <code>never</code></td>
+    <td>approval policy ที่ส่งให้ Codex ทุกครั้งที่รัน (<code>-c approval_policy=…</code>) โดยจะ override <code>~/.codex/config.toml</code> ค่าเริ่มต้น: <code>never</code> ซึ่งหมายความว่า Codex จะไม่ <i>ขอ</i> สิทธิ์เกินกว่า sandbox เลย ดังนั้นทุกอย่างที่ sandbox บล็อกจะล้มเหลวทันที ค่านี้ <b>ไม่ได้</b> ปลดข้อจำกัดใดๆ ของ sandbox <code>on-request</code> จะให้ Codex ขอ escalation ได้ ซึ่งจะถูกตัดสินโดย <code>approvals_reviewer</code> ใน Codex config ของคุณ แอปนี้ไม่เคยส่งต่อ approval prompt ไปที่ Telegram ดู <i>"ทำไม Codex ถึงสร้าง branch…"</i> ใน FAQ</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>โหมด sandbox ที่ส่งให้ Codex ค่าเริ่มต้น: <code>workspace-write</code></td>
+    <td>sandbox mode ที่ส่งให้ Codex ทุกครั้งที่รัน (<code>-c sandbox_mode=…</code>) โดยจะ override <code>~/.codex/config.toml</code> เลือกได้หนึ่งค่าจาก <code>read-only</code>, <code>workspace-write</code>, <code>danger-full-access</code> ค่าเริ่มต้น: <code>workspace-write</code>: อนุญาตให้เขียนได้เฉพาะภายในโฟลเดอร์ project และโฟลเดอร์ชั่วคราว; <code>.git</code> ยังคงเป็นแบบอ่านอย่างเดียว และปิดการเข้าถึง network การสร้าง session ใหม่จะรันด้วย <code>read-only</code> เสมอ ไม่ว่าค่านี้จะตั้งไว้อย่างไร</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -745,6 +745,52 @@ log จะถูกเขียน **ทั้งไปที่ stdout แล�
 - PyPI stable: `v2026.3.26`
 
 ## ❓ FAQ / การแก้ปัญหา
+
+<details>
+<summary><b>ทำไม Codex ถึงสร้าง branch, commit หรือรัน Gradle/SwiftPM จาก Telegram ไม่ได้ ทั้งที่ <code>codex</code> ใน terminal ของฉันทำได้?</b></summary>
+
+เพราะแอปนี้รัน Codex ด้วย policy ที่กำหนดตายตัว ซึ่งในทางปฏิบัติเข้มงวดกว่า terminal ของคุณ แม้ว่าตัว sandbox จะเหมือนกันก็ตาม
+
+ทุกครั้งที่รัน Codex แอปนี้จะส่ง `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` ซึ่งจะ **override** ค่าใดๆ ที่อยู่ใน `~/.codex/config.toml` ค่าเริ่มต้นคือ `never` และ `workspace-write`
+
+**`workspace-write` อนุญาตอะไรบ้าง**
+
+| | อนุญาตหรือไม่ |
+|---|---|
+| อ่านไฟล์ใดก็ได้ | ได้ |
+| เขียนภายในโฟลเดอร์ project, `/tmp`, `$TMPDIR` | ได้ |
+| เขียนลง `.git` ใน project (สร้าง branch, commit, `git worktree add`) | **ไม่ได้**, `.git` เป็นแบบอ่านอย่างเดียว |
+| เขียนลง `.codex`, `.agents` ใน project | ไม่ได้ |
+| เขียนที่ใดก็ได้ใต้โฟลเดอร์ home ของคุณ (เช่น `~/.gradle`, `~/Library/Caches`, `~/.cache`, `~/.pyenv/shims`) | ไม่ได้ |
+| การเข้าถึง network รวมถึง local socket | ไม่ได้ |
+
+**`never` หมายความว่าอะไร**
+
+`never` **ไม่ได้** หมายความว่า "ไม่มีวันถูกบล็อก" แต่หมายความว่า Codex ไม่ได้รับอนุญาตให้ *ขอ* สิทธิ์เกินกว่าที่ sandbox ให้ไว้เลย ดังนั้นทุก action ที่ถูกบล็อกจะล้มเหลวทันที อาการที่พบบ่อยใน Codex session:
+
+- Codex บอกว่ามีสิทธิ์แค่อ่าน `.git` และไม่สามารถสร้าง branch หรือ commit ได้
+- Gradle: `Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM: `… is not accessible or not writable, disabling user-level cache features` ตามด้วย `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**ทำไม terminal ของคุณถึงไม่เจอปัญหานี้**
+
+session `codex` แบบ interactive ปกติจะรันด้วย sandbox `workspace-write` เดียวกัน แต่ใช้ `approval_policy=on-request` เมื่อคำสั่งต้องการสิทธิ์มากกว่านั้น (เขียนลง `.git`, ดาวน์โหลด, cache นอก project) Codex จะรันคำสั่งนั้นใหม่พร้อม escalation request ถ้า `~/.codex/config.toml` ของคุณตั้งค่า reviewer อัตโนมัติไว้ เช่น `approvals_reviewer = "guardian_subagent"` reviewer ตัวนั้นจะอนุมัติหรือปฏิเสธ request ให้ และคุณจะไม่เห็น prompt เลย ดังนั้น terminal *ก็* ออกไปนอก sandbox จริงๆ เพียงแต่ทำแบบเงียบๆ ภายใต้ `never` เส้นทางนี้ไม่มีอยู่เลย
+
+**การเลือกค่าที่เหมาะสม**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | prompt ใน Telegram | ออกไปนอก sandbox ได้หรือไม่? |
+|---|---|---|
+| `never` + `workspace-write` (ค่าเริ่มต้น) | ไม่มี | ไม่ได้ action ที่ถูกบล็อกจะล้มเหลว |
+| `on-request` + `workspace-write` | ไม่มี (แอปนี้ไม่ส่งต่อ prompt) | ได้เฉพาะเมื่อ Codex config ของคุณมี `approvals_reviewer` ที่อนุมัติ request นั้น ถ้าไม่มี ก็ไม่มีใครอนุมัติได้ ให้ถือว่าไม่ได้รับอนุมัติ |
+| `never` + `danger-full-access` | ไม่มี | ไม่มี sandbox เลย Codex ทำได้ทุกอย่างที่บัญชีผู้ใช้ของคุณทำได้ |
+
+`on-request` ให้ Codex เข้าถึงได้ *มากกว่า* `never` ไม่ใช่น้อยกว่า: sandbox เหมือนเดิม แต่มีทางออกจาก sandbox เมื่อ reviewer เห็นด้วย เลือก `on-request` ถ้าคุณต้องการให้ bot ทำงานเหมือน terminal ของคุณ และคุณใช้ reviewer อัตโนมัติอยู่แล้วที่นั่น เลือก `danger-full-access` เฉพาะกับ project และ prompt ที่คุณไว้ใจเต็มที่เท่านั้น
+
+**ตรวจสอบว่าเกิดอะไรขึ้นใน session**
+
+log ของ Codex session อยู่ที่ `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl` ค้นหา `Operation not permitted` หรือ `not writable` ในไฟล์เพื่อหาการปฏิเสธจาก sandbox และค้นหา `require_escalated` เพื่อหา escalation request รายการ `turn_context` จะแสดง `approval_policy` และ sandbox ที่ turn นั้นใช้รันจริง
+</details>
 
 <details>
 <summary><b>ทำไม <code>claude --resume</code> ใน terminal ปกติถึงไม่แสดง session ที่สร้างจาก Telegram?</b></summary>

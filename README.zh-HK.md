@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - 執行期 app 資料保存在 `~/.coding-agent-telegram` 下
 - 現有資料夾在執行會修改內容的 Git operation 前，可能需要先確認 trust
 - 伺服器不會作出隱藏的外部呼叫，一切都由你掌控。
-- 與 Codex Sandbox mode 配合良好，你毋須授予 `danger-full-access`
+- 預設在 Codex 的 sandbox 內執行（`workspace-write`），因此你毋須授予 `danger-full-access`。sandbox 會封鎖對 `.git` 的寫入、網絡存取以及在專案以外的寫入；這代表甚麼以及如何調整，請參閱常見問題
 - Claude Code 整合支援可設定的 permission modes 及工具 allow/deny 清單
    </td>
    <td width="35%" valign="top">
@@ -442,11 +442,11 @@ bot 目前接受：
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>傳遞給 Codex 的 approval mode。預設：<code>never</code>。</td>
+    <td>每次執行時傳遞給 Codex 的 approval policy（<code>-c approval_policy=…</code>），會覆寫 <code>~/.codex/config.toml</code> 中的設定。預設：<code>never</code>，代表 Codex 永遠不會<i>請求</i>超出 sandbox 的權限，因此任何被 sandbox 封鎖的操作都會立即失敗。它<b>不會</b>解除任何 sandbox 限制。<code>on-request</code> 讓 Codex 可以請求提權（escalation），再由你 Codex 設定中的 <code>approvals_reviewer</code> 決定是否批准；這個 app 永遠不會把核准提示轉發到 Telegram。請參閱常見問題中的<i>「為甚麼 Codex 無法建立 branch……」</i>。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>傳遞給 Codex 的 sandbox mode。預設：<code>workspace-write</code>。</td>
+    <td>每次執行時傳遞給 Codex 的 sandbox mode（<code>-c sandbox_mode=…</code>），會覆寫 <code>~/.codex/config.toml</code> 中的設定。可選值：<code>read-only</code>、<code>workspace-write</code>、<code>danger-full-access</code>。預設：<code>workspace-write</code>：只允許在專案資料夾及暫存資料夾內寫入；<code>.git</code> 維持唯讀，網絡存取關閉。建立新 session 時一律以 <code>read-only</code> 執行，不受此設定影響。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -747,6 +747,52 @@ log 會**同時寫入 stdout 和輪轉 日誌檔案**，路徑如下：
 - PyPI stable: `v2026.3.26`
 
 ## ❓ 常見問題 / 疑難排解
+
+<details>
+<summary><b>為甚麼 Codex 無法從 Telegram 建立 branch、commit 或執行 Gradle/SwiftPM，而我在 terminal 中的 <code>codex</code> 卻可以？</b></summary>
+
+因為這個 app 以固定的策略執行 Codex，即使 sandbox 本身相同，實際上也比你的 terminal 更嚴格。
+
+每次執行 Codex 時，這個 app 都會傳入 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`，這會**覆寫** `~/.codex/config.toml` 中的任何設定。預設值為 `never` 與 `workspace-write`。
+
+**`workspace-write` 允許做甚麼**
+
+| | 是否允許？ |
+|---|---|
+| 讀取任何檔案 | 是 |
+| 在專案資料夾、`/tmp`、`$TMPDIR` 內寫入 | 是 |
+| 寫入專案中的 `.git`（建立 branch、commit、`git worktree add`） | **否**，`.git` 是唯讀的 |
+| 寫入專案中的 `.codex`、`.agents` | 否 |
+| 寫入你 home 資料夾下的任何位置（例如 `~/.gradle`、`~/Library/Caches`、`~/.cache`、`~/.pyenv/shims`） | 否 |
+| 網絡存取，包括本機 socket | 否 |
+
+**`never` 是甚麼意思**
+
+`never` **並不是**「永遠不會被封鎖」的意思。它代表 Codex 永遠不被允許*請求*超出 sandbox 所給予的權限。因此每個被封鎖的操作都會立即失敗。Codex session 中的典型症狀：
+
+- Codex 表示它對 `.git` 只有唯讀權限，無法建立 branch 或 commit
+- Gradle：`Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM：`… is not accessible or not writable, disabling user-level cache features`，接著出現 `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**為甚麼你的 terminal 不會遇到這個問題**
+
+互動式 `codex` session 通常也在相同的 `workspace-write` sandbox 中執行，但使用的是 `approval_policy=on-request`。當某個指令需要更多權限（寫入 `.git`、下載、使用專案以外的 cache）時，Codex 會帶著提權請求重新執行它。如果你的 `~/.codex/config.toml` 設定了自動 reviewer，例如 `approvals_reviewer = "guardian_subagent"`，該 reviewer 會批准或拒絕請求，你完全不會看到任何提示。所以 terminal *確實*會超出 sandbox，只是靜悄悄地進行。在 `never` 之下，這條路徑並不存在。
+
+**如何選擇設定**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram 中的提示 | 能否超出 sandbox？ |
+|---|---|---|
+| `never` + `workspace-write`（預設） | 無 | 否。被封鎖的操作會失敗。 |
+| `on-request` + `workspace-write` | 無（這個 app 不會轉發提示） | 只有當你的 Codex 設定中有會批准該請求的 `approvals_reviewer` 時才可以。如果沒有，就沒有任何東西能批准它，因此應視為不會獲批准。 |
+| `never` + `danger-full-access` | 無 | 完全沒有 sandbox。Codex 可以做你的用戶帳戶能做的任何事情。 |
+
+`on-request` 給予 Codex 的權限範圍比 `never` *更大*，而不是更小：同樣的 sandbox，再加上一條在 reviewer 同意時突破 sandbox 的途徑。如果你希望 bot 的行為與 terminal 一致，而且你在 terminal 中已經仰賴自動 reviewer，請選擇 `on-request`。只有對你完全信任的專案與 prompt 才選擇 `danger-full-access`。
+
+**檢查 session 中發生了甚麼**
+
+Codex session 日誌位於 `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl`。在檔案中搜尋 `Operation not permitted` 或 `not writable` 可以找到被 sandbox 拒絕的操作，搜尋 `require_escalated` 可以找到提權請求。`turn_context` 項目會顯示某個回合實際使用的 `approval_policy` 與 sandbox。
+</details>
 
 <details>
 <summary><b>為什麼在一般 terminal 執行 <code>claude --resume</code>，看不到從 Telegram 建立的 session？</b></summary>

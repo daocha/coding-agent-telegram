@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - 运行时应用数据保存在 `~/.coding-agent-telegram` 下
 - 现有文件夹在执行会修改内容的 Git 操作前，可能需要先确认 trust
 - 服务器不会发出隐藏的外部请求，一切都由你掌控。
-- 与 Codex Sandbox mode 配合良好，你不需要授予 `danger-full-access`
+- 默认在 Codex 的 sandbox 中运行（`workspace-write`），因此你不需要授予 `danger-full-access`。sandbox 会阻止写入 `.git`、网络访问以及在项目之外写入；这意味着什么以及如何调整，请参阅常见问题
 - Claude Code 集成支持可配置的权限模式以及工具允许/拒绝列表
    </td>
    <td width="35%" valign="top">
@@ -446,11 +446,11 @@ bot 当前接受：
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>传递给 Codex 的 approval mode。默认：<code>never</code>。</td>
+    <td>每次运行时传递给 Codex 的 approval policy（<code>-c approval_policy=…</code>），会覆盖 <code>~/.codex/config.toml</code> 中的设置。默认：<code>never</code>，表示 Codex 永远不会<i>请求</i>超出 sandbox 的权限，因此任何被 sandbox 阻止的操作都会立即失败。它<b>不会</b>解除任何 sandbox 限制。<code>on-request</code> 允许 Codex 请求提权（escalation），然后由你 Codex 配置中的 <code>approvals_reviewer</code> 决定是否批准；本应用永远不会把审批提示转发到 Telegram。参见常见问题中的<i>“为什么 Codex 无法创建 branch……”</i>。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>传递给 Codex 的 sandbox mode。默认：<code>workspace-write</code>。</td>
+    <td>每次运行时传递给 Codex 的 sandbox mode（<code>-c sandbox_mode=…</code>），会覆盖 <code>~/.codex/config.toml</code> 中的设置。可选值：<code>read-only</code>、<code>workspace-write</code>、<code>danger-full-access</code>。默认：<code>workspace-write</code>：只允许在项目文件夹和临时文件夹内写入；<code>.git</code> 保持只读，网络访问关闭。创建新 session 时始终以 <code>read-only</code> 运行，不受此设置影响。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -745,6 +745,52 @@ log 会**同时写入 stdout 和轮转日志文件**，路径为：
 - PyPI stable: `v2026.3.26`
 
 ## ❓ 常见问题 / 故障排查
+
+<details>
+<summary><b>为什么 Codex 无法从 Telegram 创建 branch、commit 或运行 Gradle/SwiftPM，而我在终端里的 <code>codex</code> 却可以？</b></summary>
+
+因为本应用以固定的策略运行 Codex，即使 sandbox 本身相同，实际效果也比你的终端更严格。
+
+每次运行 Codex 时，本应用都会传入 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`，这会**覆盖** `~/.codex/config.toml` 中的任何设置。默认值为 `never` 和 `workspace-write`。
+
+**`workspace-write` 允许做什么**
+
+| | 是否允许？ |
+|---|---|
+| 读取任意文件 | 是 |
+| 在项目文件夹、`/tmp`、`$TMPDIR` 内写入 | 是 |
+| 写入项目中的 `.git`（创建 branch、commit、`git worktree add`） | **否**，`.git` 是只读的 |
+| 写入项目中的 `.codex`、`.agents` | 否 |
+| 写入你 home 目录下的任何位置（例如 `~/.gradle`、`~/Library/Caches`、`~/.cache`、`~/.pyenv/shims`） | 否 |
+| 网络访问，包括本地 socket | 否 |
+
+**`never` 是什么意思**
+
+`never` **并不是**“永远不会被阻止”的意思。它表示 Codex 永远不被允许*请求*超出 sandbox 所给予的权限。因此每个被阻止的操作都会立即失败。Codex session 中的典型症状：
+
+- Codex 表示它对 `.git` 只有只读权限，无法创建 branch 或 commit
+- Gradle：`Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM：`… is not accessible or not writable, disabling user-level cache features`，随后出现 `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**为什么你的终端不会遇到这个问题**
+
+交互式 `codex` session 通常也运行在相同的 `workspace-write` sandbox 中，但使用的是 `approval_policy=on-request`。当某个命令需要更多权限（写入 `.git`、下载、使用项目之外的 cache）时，Codex 会带着提权请求重新运行它。如果你的 `~/.codex/config.toml` 设置了自动 reviewer，例如 `approvals_reviewer = "guardian_subagent"`，该 reviewer 会批准或拒绝请求，你根本看不到任何提示。所以终端*确实*会超出 sandbox，只是悄无声息地进行。在 `never` 下，这条路径并不存在。
+
+**如何选择设置**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram 中的提示 | 能否超出 sandbox？ |
+|---|---|---|
+| `never` + `workspace-write`（默认） | 无 | 否。被阻止的操作会失败。 |
+| `on-request` + `workspace-write` | 无（本应用不会转发提示） | 仅当你的 Codex 配置中有会批准该请求的 `approvals_reviewer` 时才可以。如果没有，就没有任何东西能批准它，因此应视为不会获批。 |
+| `never` + `danger-full-access` | 无 | 完全没有 sandbox。Codex 可以做你的用户账户能做的任何事情。 |
+
+`on-request` 给予 Codex 的权限范围比 `never` *更大*，而不是更小：同样的 sandbox，外加一条在 reviewer 同意时突破 sandbox 的途径。如果你希望 bot 的行为与终端一致，并且你在终端中已经依赖自动 reviewer，请选择 `on-request`。只有对你完全信任的项目和 prompt 才选择 `danger-full-access`。
+
+**检查 session 中发生了什么**
+
+Codex session 日志位于 `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl`。在文件中搜索 `Operation not permitted` 或 `not writable` 可以找到被 sandbox 拒绝的操作，搜索 `require_escalated` 可以找到提权请求。`turn_context` 条目会显示某个回合实际使用的 `approval_policy` 和 sandbox。
+</details>
 
 <details>
 <summary><b>为什么在普通终端里运行 <code>claude --resume</code> 看不到从 Telegram 创建的 session？</b></summary>
