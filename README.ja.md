@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - 実行時データは `~/.coding-agent-telegram` 配下に保存
 - 既存フォルダでは、変更を伴う Git operation の前に trust 確認を求める場合あり
 - サーバーは隠れた外部呼び出しを行いません。すべて自分で管理できます。
-- Codex Sandbox mode と相性がよく、`danger-full-access` を許可する必要はありません
+- 既定で Codex を sandbox 内（`workspace-write`）で実行するため、`danger-full-access` を許可する必要はありません。sandbox は `.git` への書き込み、ネットワークアクセス、プロジェクト外への書き込みをブロックします。その意味と変更方法は FAQ を参照してください
 - Claude Code の統合は、設定可能な permission mode と tool の許可/拒否リストに対応しています
    </td>
    <td width="35%" valign="top">
@@ -444,11 +444,11 @@ https://api.telegram.org/bot<BOT_TOKEN>/getUpdates
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Codex に渡す approval mode。既定: <code>never</code>.</td>
+    <td>Codex の毎回の実行時に渡す approval policy（<code>-c approval_policy=…</code>）。<code>~/.codex/config.toml</code> の設定を上書きします。既定: <code>on-request</code>。これは Codex が sandbox を超える escalation を要求できる設定で、その可否は Codex 設定の <code>approvals_reviewer</code> が判断します。このアプリが approval prompt を Telegram に転送することはありません。reviewer が設定されていない場合は承認する主体がないため、ブロックされた操作は引き続き失敗します。<code>never</code> は Codex が sandbox を超える許可を<i>求める</i>ことが決してないという意味で、sandbox がブロックする操作はすぐに失敗します。どちらの値も sandbox の制限を解除するものでは<b>ありません</b>。FAQ の <i>「…Telegram からだと Codex がブランチの作成…できないのはなぜですか？」</i> を参照してください。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>Codex に渡す sandbox mode。既定: <code>workspace-write</code>.</td>
+    <td>Codex の毎回の実行時に渡す sandbox mode（<code>-c sandbox_mode=…</code>）。<code>~/.codex/config.toml</code> の設定を上書きします。<code>read-only</code>、<code>workspace-write</code>、<code>danger-full-access</code> のいずれか。既定: <code>workspace-write</code>: 書き込みはプロジェクトフォルダと一時フォルダ内でのみ許可され、<code>.git</code> は読み取り専用のまま、ネットワークアクセスは無効です。新しい session の作成時は、この設定に関係なく常に <code>read-only</code> で実行されます。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -562,7 +562,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -743,6 +743,52 @@ package version は Git tag から導出されます。
 - PyPI stable: `v2026.3.26`
 
 ## ❓ FAQ / トラブルシューティング
+
+<details>
+<summary><b>ターミナルの <code>codex</code> ではできるのに、Telegram からだと Codex がブランチの作成、コミット、Gradle/SwiftPM の実行をできないのはなぜですか？</b></summary>
+
+sandbox 自体は同じでも、このアプリは Codex を固定の policy で実行しており、実際にはターミナルよりも厳しくなるためです。
+
+このアプリは Codex を実行するたびに `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` を渡し、`~/.codex/config.toml` の設定を**上書き**します。既定値は `on-request` と `workspace-write` です。
+
+**`workspace-write` で許可されること**
+
+| | 許可されるか |
+|---|---|
+| 任意のファイルの読み取り | はい |
+| プロジェクトフォルダ、`/tmp`、`$TMPDIR` 内への書き込み | はい |
+| プロジェクト内の `.git` への書き込み（ブランチ作成、コミット、`git worktree add`） | **いいえ**、`.git` は読み取り専用 |
+| プロジェクト内の `.codex`、`.agents` への書き込み | いいえ |
+| ホームフォルダ配下への書き込み（例: `~/.gradle`、`~/Library/Caches`、`~/.cache`、`~/.pyenv/shims`） | いいえ |
+| ローカルソケットを含むネットワークアクセス | いいえ |
+
+**`never` の意味**
+
+`never` は「決してブロックされない」という意味では**ありません**。Codex が sandbox で与えられた以上の権限を*求める*ことが決して許されない、という意味です。そのため、ブロックされた操作はすべてその場で失敗します。Codex session でよく見られる症状:
+
+- Codex が `.git` には読み取り専用のアクセスしかなく、ブランチの作成やコミットができないと言う
+- Gradle: `Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM: `… is not accessible or not writable, disabling user-level cache features` の後に `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**ターミナルでこの問題が起きない理由**
+
+対話的な `codex` session も通常は同じ `workspace-write` sandbox で動きますが、`approval_policy=on-request` が使われます。コマンドがそれ以上の権限（`.git` への書き込み、ダウンロード、プロジェクト外の cache など）を必要とすると、Codex は escalation request を付けてそのコマンドを再実行します。`~/.codex/config.toml` で自動 reviewer（例: `approvals_reviewer = "guardian_subagent"`）を設定している場合、その reviewer が request を承認または拒否するため、prompt は一切表示されません。つまりターミナルは実際には sandbox を*超えて*いて、それを静かに行っているだけです。`never` ではその経路自体が存在しません。既定の `on-request` では経路はありますが、reviewer が設定されている場合に限られます。
+
+**設定の選び方**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram での prompt | sandbox を超えられるか |
+|---|---|---|
+| `never` + `workspace-write` | なし | いいえ。ブロックされた操作は失敗します。 |
+| `on-request` + `workspace-write`（既定） | なし（このアプリは prompt を転送しません） | Codex 設定に request を承認する `approvals_reviewer` がある場合のみ。ない場合は誰も承認できないため、承認されないものと考えてください。 |
+| `never` + `danger-full-access` | なし | sandbox はありません。Codex はあなたのユーザーアカウントができることを何でも実行できます。 |
+
+`on-request`（既定）は `never` より Codex の権限を狭めるのではなく、*広げます*: sandbox は同じで、reviewer が同意すればそこから抜け出す手段が加わります。ブロックされた操作を、escalation を要求せずにすぐ失敗させたい場合は `never` を選んでください。bot をターミナルと同じように動かしたく、すでにそこで自動 reviewer を使っている場合は `on-request` のままにしてください。`danger-full-access` は、完全に信頼できるプロジェクトと prompt に対してのみ選んでください。
+
+**session で何が起きたかを確認する**
+
+Codex の session ログは `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl` にあります。sandbox による拒否を見つけるにはファイル内で `Operation not permitted` や `not writable` を、escalation request を見つけるには `require_escalated` を検索してください。`turn_context` エントリには、その turn が実際に使った `approval_policy` と sandbox が記録されています。
+</details>
 
 <details>
 <summary><b>普通のターミナルで <code>claude --resume</code> を実行しても、Telegram から作った session が表示されないのはなぜですか？</b></summary>

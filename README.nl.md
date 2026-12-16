@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - Runtime-appdata blijft onder `~/.coding-agent-telegram`
 - Bestaande mappen kunnen een trust-bevestiging vereisen vóór muterende Git-bewerkingen
 - De server doet geen verborgen externe calls. Jij houdt de controle.
-- Werkt goed met de Codex Sandbox mode; je hoeft `danger-full-access` niet toe te staan
+- Draait Codex standaard binnen zijn sandbox (`workspace-write`), zodat je `danger-full-access` niet hoeft toe te staan. De sandbox blokkeert schrijven naar `.git`, netwerktoegang en schrijven buiten het project; zie de FAQ voor wat dat betekent en hoe je het aanpast
 - De Claude Code-integratie ondersteunt configureerbare permission modes en allow/deny-lijsten voor tools
    </td>
    <td width="35%" valign="top">
@@ -444,11 +444,11 @@ De bot accepteert momenteel:
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Goedkeuringsmodus die aan Codex wordt doorgegeven. Standaard: <code>never</code>.</td>
+    <td>Goedkeuringsbeleid dat bij elke run aan Codex wordt doorgegeven (<code>-c approval_policy=…</code>). Het overschrijft <code>~/.codex/config.toml</code>. Standaard: <code>on-request</code>, waarbij Codex om een escalatie buiten de sandbox vragen, waarover vervolgens de <code>approvals_reviewer</code> in je Codex-config beslist; deze app stuurt goedkeuringsprompts nooit door naar Telegram. Is er geen reviewer ingesteld, dan kan niets het verzoek goedkeuren, zodat geblokkeerde acties alsnog mislukken. <code>never</code> betekent dat Codex nooit <i>vraagt</i> om buiten de sandbox te gaan, zodat alles wat de sandbox blokkeert meteen mislukt. Geen van beide waarden heft <b>enige</b> sandboxbeperking op. Zie <i>"Waarom kan Codex vanuit Telegram geen branch maken…"</i> in de FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>Sandboxmodus die aan Codex wordt doorgegeven. Standaard: <code>workspace-write</code>.</td>
+    <td>Sandboxmodus die bij elke run aan Codex wordt doorgegeven (<code>-c sandbox_mode=…</code>). Deze overschrijft <code>~/.codex/config.toml</code>. Een van <code>read-only</code>, <code>workspace-write</code>, <code>danger-full-access</code>. Standaard: <code>workspace-write</code>: schrijven mag alleen binnen de projectmap en tijdelijke mappen; <code>.git</code> blijft alleen-lezen en netwerktoegang staat uit. Het aanmaken van een nieuwe sessie draait altijd <code>read-only</code>, ongeacht deze instelling.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -564,7 +564,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -745,6 +745,52 @@ Pakketversies worden afgeleid van Git-tags.
 - PyPI-stable: `v2026.3.26`
 
 ## ❓ FAQ / Probleemoplossing
+
+<details>
+<summary><b>Waarom kan Codex vanuit Telegram geen branch maken, niet committen en geen Gradle/SwiftPM draaien, terwijl <code>codex</code> in mijn terminal dat wel kan?</b></summary>
+
+Omdat deze app Codex draait met een vast beleid dat in de praktijk strenger is dan je terminal, ook al is de sandbox zelf hetzelfde.
+
+Bij elke Codex-run geeft deze app `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` mee, wat alles in `~/.codex/config.toml` **overschrijft**. De standaardwaarden zijn `on-request` en `workspace-write`.
+
+**Wat `workspace-write` toestaat**
+
+| | Toegestaan? |
+|---|---|
+| Elk bestand lezen | Ja |
+| Schrijven binnen de projectmap, `/tmp`, `$TMPDIR` | Ja |
+| Schrijven naar `.git` in het project (branch maken, committen, `git worktree add`) | **Nee**, `.git` is alleen-lezen |
+| Schrijven naar `.codex`, `.agents` in het project | Nee |
+| Schrijven ergens in je thuismap (bijv. `~/.gradle`, `~/Library/Caches`, `~/.cache`, `~/.pyenv/shims`) | Nee |
+| Netwerktoegang, inclusief lokale sockets | Nee |
+
+**Wat `never` betekent**
+
+`never` betekent **niet** "nooit geblokkeerd". Het betekent dat Codex nooit meer mag *vragen* dan de sandbox het geeft. Elke geblokkeerde actie mislukt dus meteen. Typische symptomen in een Codex-sessie:
+
+- Codex zegt dat het alleen leestoegang heeft tot `.git` en geen branch kan maken of committen
+- Gradle: `Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM: `… is not accessible or not writable, disabling user-level cache features`, daarna `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**Waarom je terminal hier geen last van heeft**
+
+Een interactieve `codex`-sessie draait normaal gesproken met dezelfde `workspace-write`-sandbox, maar met `approval_policy=on-request`. Als een commando meer nodig heeft (een schrijfactie naar `.git`, een download, een cache buiten het project), voert Codex het opnieuw uit met een escalatieverzoek. Als je `~/.codex/config.toml` een automatische reviewer instelt, bijvoorbeeld `approvals_reviewer = "guardian_subagent"`, keurt die reviewer het verzoek goed of af en zie je nooit een prompt. De terminal gaat dus *wel degelijk* buiten de sandbox; hij doet het alleen ongemerkt. Onder `never` bestaat die route niet. Onder de standaard `on-request` bestaat hij wel, maar alleen als er een reviewer is ingesteld.
+
+**Een instelling kiezen**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Prompts in Telegram | Kan buiten de sandbox gaan? |
+|---|---|---|
+| `never` + `workspace-write` | Geen | Nee. Geblokkeerde acties mislukken. |
+| `on-request` + `workspace-write` (standaard) | Geen (deze app stuurt geen prompts door) | Alleen als je Codex-config een `approvals_reviewer` heeft die het verzoek goedkeurt. Zonder die reviewer kan niets het goedkeuren, dus beschouw het als niet goedgekeurd. |
+| `never` + `danger-full-access` | Geen | Er is geen sandbox. Codex kan alles wat je gebruikersaccount kan. |
+
+`on-request` (standaard) geeft Codex *meer* speelruimte dan `never`, niet minder: dezelfde sandbox, plus een uitweg wanneer de reviewer akkoord gaat. Kies `never` als je wilt dat geblokkeerde acties meteen mislukken zonder ooit om een escalatie te vragen. Houd `on-request` als je wilt dat de bot zich gedraagt als je terminal en je daar al op een automatische reviewer vertrouwt. Kies `danger-full-access` alleen voor projecten en prompts die je volledig vertrouwt.
+
+**Nagaan wat er in een sessie is gebeurd**
+
+Codex-sessielogs staan in `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl`. Zoek in het bestand naar `Operation not permitted` of `not writable` om sandboxweigeringen te vinden, en naar `require_escalated` om escalatieverzoeken te vinden. De `turn_context`-items laten zien met welke `approval_policy` en sandbox een beurt daadwerkelijk draaide.
+</details>
 
 <details>
 <summary><b>Waarom toont <code>claude --resume</code> in een gewone terminal geen sessies die vanuit Telegram zijn gemaakt?</b></summary>
