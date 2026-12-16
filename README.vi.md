@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/daocha/coding-agent-telegram/main/i
 - Dữ liệu runtime của app nằm dưới `~/.coding-agent-telegram`
 - Các thư mục có sẵn có thể yêu cầu xác nhận trust trước khi chạy Git operation có thay đổi
 - Máy chủ không thực hiện các lời gọi ra ngoài một cách ẩn. Bạn giữ toàn quyền kiểm soát.
-- Hoạt động tốt với Codex Sandbox mode, bạn không cần cấp `danger-full-access`
+- Mặc định chạy Codex bên trong sandbox của nó (`workspace-write`), nên bạn không cần cấp `danger-full-access`. Sandbox chặn ghi vào `.git`, truy cập mạng và ghi ra ngoài project; xem FAQ để hiểu điều đó nghĩa là gì và cách thay đổi
 - Tích hợp Claude Code hỗ trợ các chế độ phân quyền có thể cấu hình và danh sách tool allow/deny
    </td>
    <td width="35%" valign="top">
@@ -440,11 +440,11 @@ Hiện tại bot chấp nhận:
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Chế độ approval truyền cho Codex. Mặc định: <code>never</code>.</td>
+    <td>Approval policy truyền cho Codex ở mỗi lần chạy (<code>-c approval_policy=…</code>). Nó ghi đè <code>~/.codex/config.toml</code>. Mặc định: <code>on-request</code>, cho phép Codex yêu cầu escalation vượt ra ngoài sandbox, yêu cầu này sau đó được quyết định bởi <code>approvals_reviewer</code> trong cấu hình Codex của bạn; app này không bao giờ chuyển tiếp các yêu cầu approval sang Telegram. Nếu không cấu hình reviewer nào, không có gì phê duyệt yêu cầu, nên các thao tác bị chặn vẫn thất bại. <code>never</code> nghĩa là Codex không bao giờ <i>xin</i> vượt ra ngoài sandbox, nên mọi thao tác bị sandbox chặn sẽ thất bại ngay lập tức. Cả hai giá trị đều <b>không</b> gỡ bỏ bất kỳ giới hạn nào của sandbox. Xem <i>"Vì sao Codex không thể tạo branch…"</i> trong FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
-    <td>Chế độ sandbox truyền cho Codex. Mặc định: <code>workspace-write</code>.</td>
+    <td>Sandbox mode truyền cho Codex ở mỗi lần chạy (<code>-c sandbox_mode=…</code>). Nó ghi đè <code>~/.codex/config.toml</code>. Một trong các giá trị <code>read-only</code>, <code>workspace-write</code>, <code>danger-full-access</code>. Mặc định: <code>workspace-write</code>: chỉ cho phép ghi bên trong thư mục project và các thư mục tạm; <code>.git</code> vẫn ở chế độ chỉ đọc và truy cập mạng bị tắt. Việc tạo session mới luôn chạy ở <code>read-only</code>, bất kể giá trị này được đặt là gì.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SKIP_GIT_REPO_CHECK</code></td>
@@ -558,7 +558,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -739,6 +739,52 @@ Phiên bản package được suy ra từ Git tags.
 - PyPI stable: `v2026.3.26`
 
 ## ❓ FAQ / Khắc phục sự cố
+
+<details>
+<summary><b>Vì sao Codex không thể tạo branch, commit, hay chạy Gradle/SwiftPM từ Telegram, trong khi <code>codex</code> trong terminal của tôi lại làm được?</b></summary>
+
+Vì app này chạy Codex với một policy cố định, trên thực tế chặt chẽ hơn terminal của bạn, dù bản thân sandbox là như nhau.
+
+Ở mỗi lần chạy Codex, app này truyền `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, thứ này **ghi đè** mọi giá trị trong `~/.codex/config.toml`. Giá trị mặc định là `on-request` và `workspace-write`.
+
+**`workspace-write` cho phép những gì**
+
+| | Được phép? |
+|---|---|
+| Đọc bất kỳ tệp nào | Có |
+| Ghi bên trong thư mục project, `/tmp`, `$TMPDIR` | Có |
+| Ghi vào `.git` trong project (tạo branch, commit, `git worktree add`) | **Không**, `.git` ở chế độ chỉ đọc |
+| Ghi vào `.codex`, `.agents` trong project | Không |
+| Ghi vào bất kỳ đâu dưới thư mục home của bạn (ví dụ `~/.gradle`, `~/Library/Caches`, `~/.cache`, `~/.pyenv/shims`) | Không |
+| Truy cập mạng, kể cả local socket | Không |
+
+**`never` nghĩa là gì**
+
+`never` **không** có nghĩa là "không bao giờ bị chặn". Nó có nghĩa là Codex không bao giờ được phép *xin* nhiều hơn những gì sandbox cho phép. Vì vậy mọi thao tác bị chặn đều thất bại ngay lập tức. Các dấu hiệu thường gặp trong một session Codex:
+
+- Codex nói rằng nó chỉ có quyền đọc với `.git` và không thể tạo branch hay commit
+- Gradle: `Could not create service of type FileLockContentionHandler … java.net.SocketException: Operation not permitted`
+- SwiftPM: `… is not accessible or not writable, disabling user-level cache features`, sau đó là `unable to open output file '~/.cache/clang/ModuleCache/…'`
+- `pyenv: cannot rehash: ~/.pyenv/shims isn't writable`
+
+**Vì sao terminal của bạn không gặp vấn đề này**
+
+Một session `codex` tương tác thường chạy với cùng sandbox `workspace-write`, nhưng với `approval_policy=on-request`. Khi một lệnh cần nhiều hơn (ghi vào `.git`, tải xuống, cache nằm ngoài project), Codex chạy lại lệnh đó kèm một yêu cầu escalation. Nếu `~/.codex/config.toml` của bạn đặt một reviewer tự động, ví dụ `approvals_reviewer = "guardian_subagent"`, reviewer đó sẽ chấp thuận hoặc từ chối yêu cầu và bạn không bao giờ thấy prompt nào. Vậy nên terminal *thực sự* vượt ra ngoài sandbox; chỉ là nó làm việc đó một cách lặng lẽ. Với `never`, con đường đó không tồn tại. Với `on-request` mặc định, con đường đó tồn tại, nhưng chỉ khi đã cấu hình reviewer.
+
+**Chọn cấu hình**
+
+| `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Prompt trong Telegram | Có thể vượt ra ngoài sandbox? |
+|---|---|---|
+| `never` + `workspace-write` | Không có | Không. Các thao tác bị chặn sẽ thất bại. |
+| `on-request` + `workspace-write` (mặc định) | Không có (app này không chuyển tiếp prompt) | Chỉ khi cấu hình Codex của bạn có một `approvals_reviewer` chấp thuận yêu cầu. Nếu không có, không ai có thể chấp thuận, nên hãy coi như không được chấp thuận. |
+| `never` + `danger-full-access` | Không có | Không có sandbox nào. Codex có thể làm mọi thứ mà tài khoản người dùng của bạn làm được. |
+
+`on-request` (mặc định) cho Codex phạm vi *rộng hơn* `never`, chứ không hẹp hơn: cùng sandbox, cộng thêm một lối thoát khỏi nó khi reviewer đồng ý. Chọn `never` nếu bạn muốn các thao tác bị chặn thất bại ngay lập tức mà không bao giờ yêu cầu escalation. Giữ `on-request` nếu bạn muốn bot hoạt động giống terminal của mình và bạn vốn đã dựa vào một reviewer tự động ở đó. Chỉ chọn `danger-full-access` cho những project và prompt mà bạn hoàn toàn tin tưởng.
+
+**Kiểm tra điều gì đã xảy ra trong một session**
+
+Log session của Codex nằm tại `~/.codex/sessions/YYYY/MM/DD/rollout-*-<session-id>.jsonl`. Tìm trong tệp `Operation not permitted` hoặc `not writable` để thấy các lần sandbox từ chối, và `require_escalated` để thấy các yêu cầu escalation. Các mục `turn_context` cho thấy `approval_policy` và sandbox mà một lượt thực sự đã chạy.
+</details>
 
 <details>
 <summary><b>Vì sao <code>claude --resume</code> trong terminal thường không hiển thị các session tạo từ Telegram?</b></summary>
