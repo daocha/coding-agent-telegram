@@ -465,7 +465,7 @@ The bot currently accepts:
   </tr>
   <tr>
     <td><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Approval policy passed to Codex on every run (<code>-c approval_policy=…</code>). It overrides <code>~/.codex/config.toml</code>. Default: <code>never</code>, which means Codex never <i>asks</i> to go beyond the sandbox, so anything the sandbox blocks fails right away. It does <b>not</b> lift any sandbox restriction. <code>on-request</code> lets Codex request an escalation, which is then decided by the <code>approvals_reviewer</code> in your Codex config; this app never forwards approval prompts to Telegram. See <i>"Why can't Codex create a branch…"</i> in the FAQ.</td>
+    <td>Approval policy passed to Codex on every run (<code>-c approval_policy=…</code>). It overrides <code>~/.codex/config.toml</code>. Default: <code>on-request</code>, which lets Codex request an escalation beyond the sandbox, decided by the <code>approvals_reviewer</code> in your Codex config; this app never forwards approval prompts to Telegram. With no reviewer configured, nothing approves the request, so blocked actions still fail. <code>never</code> means Codex never <i>asks</i> to go beyond the sandbox, so anything the sandbox blocks fails right away. Neither value lifts any sandbox restriction. See <i>"Why can't Codex create a branch…"</i> in the FAQ.</td>
   </tr>
   <tr>
     <td><code>CODEX_SANDBOX_MODE</code></td>
@@ -585,7 +585,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -777,7 +777,7 @@ Package versions are derived from Git tags.
 
 Because this app runs Codex with a fixed policy that is stricter in practice than your terminal, even though the sandbox itself is the same.
 
-On every Codex run, this app passes `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, which **overrides** whatever is in `~/.codex/config.toml`. The defaults are `never` and `workspace-write`.
+On every Codex run, this app passes `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, which **overrides** whatever is in `~/.codex/config.toml`. The defaults are `on-request` and `workspace-write`.
 
 **What `workspace-write` allows**
 
@@ -801,17 +801,17 @@ On every Codex run, this app passes `-c approval_policy=$CODEX_APPROVAL_POLICY -
 
 **Why your terminal doesn't hit this**
 
-An interactive `codex` session normally runs with the same `workspace-write` sandbox, but with `approval_policy=on-request`. When a command needs more (a `.git` write, a download, a cache outside the project), Codex re-runs it with an escalation request. If your `~/.codex/config.toml` sets an automatic reviewer, for example `approvals_reviewer = "guardian_subagent"`, that reviewer approves or denies the request and you never see a prompt. So the terminal *does* go beyond the sandbox; it just does it silently. Under `never`, that path doesn't exist.
+An interactive `codex` session normally runs with the same `workspace-write` sandbox, but with `approval_policy=on-request`. When a command needs more (a `.git` write, a download, a cache outside the project), Codex re-runs it with an escalation request. If your `~/.codex/config.toml` sets an automatic reviewer, for example `approvals_reviewer = "guardian_subagent"`, that reviewer approves or denies the request and you never see a prompt. So the terminal *does* go beyond the sandbox; it just does it silently. Under `never`, that path doesn't exist. Under the default `on-request`, it does, but only if a reviewer is configured.
 
 **Choosing a setting**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Prompts in Telegram | Can go beyond the sandbox? |
 |---|---|---|
-| `never` + `workspace-write` (default) | None | No. Blocked actions fail. |
-| `on-request` + `workspace-write` | None (this app doesn't forward prompts) | Only if your Codex config has an `approvals_reviewer` that approves the request. Without one, nothing can approve it, so treat it as not approved. |
+| `never` + `workspace-write` | None | No. Blocked actions fail. |
+| `on-request` + `workspace-write` (default) | None (this app doesn't forward prompts) | Only if your Codex config has an `approvals_reviewer` that approves the request. Without one, nothing can approve it, so treat it as not approved. |
 | `never` + `danger-full-access` | None | There is no sandbox. Codex can do anything your user account can. |
 
-`on-request` gives Codex *more* reach than `never`, not less: same sandbox, plus a way out of it when the reviewer agrees. Pick `on-request` if you want the bot to behave like your terminal and you already rely on an automatic reviewer there. Pick `danger-full-access` only for projects and prompts you fully trust.
+`on-request` (the default) gives Codex *more* reach than `never`, not less: same sandbox, plus a way out of it when the reviewer agrees. Pick `never` if you want blocked actions to fail immediately instead of ever requesting an escalation. Keep `on-request` if you want the bot to behave like your terminal and you already rely on an automatic reviewer there. Pick `danger-full-access` only for projects and prompts you fully trust.
 
 **Checking what happened in a session**
 

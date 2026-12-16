@@ -442,7 +442,7 @@ bot 目前接受：
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>每次執行時傳遞給 Codex 的 approval policy（<code>-c approval_policy=…</code>），會覆寫 <code>~/.codex/config.toml</code> 中的設定。預設：<code>never</code>，代表 Codex 永遠不會<i>請求</i>超出 sandbox 的權限，因此任何被 sandbox 封鎖的操作都會立即失敗。它<b>不會</b>解除任何 sandbox 限制。<code>on-request</code> 讓 Codex 可以請求提權（escalation），再由你 Codex 設定中的 <code>approvals_reviewer</code> 決定是否批准；這個 app 永遠不會把核准提示轉發到 Telegram。請參閱常見問題中的<i>「為什麼 Codex 無法建立 branch……」</i>。</td>
+    <td>每次執行時傳遞給 Codex 的 approval policy（<code>-c approval_policy=…</code>），會覆寫 <code>~/.codex/config.toml</code> 中的設定。預設：<code>on-request</code>，讓 Codex 可以請求超出 sandbox 的提權（escalation），再由你 Codex 設定中的 <code>approvals_reviewer</code> 決定是否批准；這個 app 永遠不會把核准提示轉發到 Telegram。如果沒有設定 reviewer，就沒有任何主體可以批准請求，被封鎖的操作仍會失敗。<code>never</code> 代表 Codex 永遠不會<i>請求</i>超出 sandbox 的權限，因此任何被 sandbox 封鎖的操作都會立即失敗。這兩個值都<b>不會</b>解除任何 sandbox 限制。請參閱常見問題中的<i>「為什麼 Codex 無法建立 branch……」</i>。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -566,7 +566,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -753,7 +753,7 @@ log 會**同時寫入 stdout 與輪轉 日誌檔案**，路徑如下：
 
 因為這個 app 以固定的策略執行 Codex，即使 sandbox 本身相同，實際上也比你的 terminal 更嚴格。
 
-每次執行 Codex 時，這個 app 都會傳入 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`，這會**覆寫** `~/.codex/config.toml` 中的任何設定。預設值為 `never` 與 `workspace-write`。
+每次執行 Codex 時，這個 app 都會傳入 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`，這會**覆寫** `~/.codex/config.toml` 中的任何設定。預設值為 `on-request` 與 `workspace-write`。
 
 **`workspace-write` 允許做什麼**
 
@@ -777,17 +777,17 @@ log 會**同時寫入 stdout 與輪轉 日誌檔案**，路徑如下：
 
 **為什麼你的 terminal 不會遇到這個問題**
 
-互動式 `codex` session 通常也在相同的 `workspace-write` sandbox 中執行，但使用的是 `approval_policy=on-request`。當某個指令需要更多權限（寫入 `.git`、下載、使用專案以外的 cache）時，Codex 會帶著提權請求重新執行它。如果你的 `~/.codex/config.toml` 設定了自動 reviewer，例如 `approvals_reviewer = "guardian_subagent"`，該 reviewer 會批准或拒絕請求，你完全不會看到任何提示。所以 terminal *確實*會超出 sandbox，只是靜悄悄地進行。在 `never` 之下，這條路徑並不存在。
+互動式 `codex` session 通常也在相同的 `workspace-write` sandbox 中執行，但使用的是 `approval_policy=on-request`。當某個指令需要更多權限（寫入 `.git`、下載、使用專案以外的 cache）時，Codex 會帶著提權請求重新執行它。如果你的 `~/.codex/config.toml` 設定了自動 reviewer，例如 `approvals_reviewer = "guardian_subagent"`，該 reviewer 會批准或拒絕請求，你完全不會看到任何提示。所以 terminal *確實*會超出 sandbox，只是靜悄悄地進行。在 `never` 之下，這條路徑並不存在。在預設的 `on-request` 之下，這條路徑存在，但僅在設定了 reviewer 時才可用。
 
 **如何選擇設定**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram 中的提示 | 能否超出 sandbox？ |
 |---|---|---|
-| `never` + `workspace-write`（預設） | 無 | 否。被封鎖的操作會失敗。 |
-| `on-request` + `workspace-write` | 無（這個 app 不會轉發提示） | 只有當你的 Codex 設定中有會批准該請求的 `approvals_reviewer` 時才可以。如果沒有，就沒有任何東西能批准它，因此應視為不會獲批准。 |
+| `never` + `workspace-write` | 無 | 否。被封鎖的操作會失敗。 |
+| `on-request` + `workspace-write`（預設） | 無（這個 app 不會轉發提示） | 只有當你的 Codex 設定中有會批准該請求的 `approvals_reviewer` 時才可以。如果沒有，就沒有任何東西能批准它，因此應視為不會獲批准。 |
 | `never` + `danger-full-access` | 無 | 完全沒有 sandbox。Codex 可以做你的使用者帳戶能做的任何事情。 |
 
-`on-request` 給予 Codex 的權限範圍比 `never` *更大*，而不是更小：同樣的 sandbox，再加上一條在 reviewer 同意時突破 sandbox 的途徑。如果你希望 bot 的行為與 terminal 一致，而且你在 terminal 中已經仰賴自動 reviewer，請選擇 `on-request`。只有對你完全信任的專案與 prompt 才選擇 `danger-full-access`。
+`on-request`（預設）給予 Codex 的權限範圍比 `never` *更大*，而不是更小：同樣的 sandbox，再加上一條在 reviewer 同意時突破 sandbox 的途徑。如果你希望被封鎖的操作立即失敗、絕不請求提權，請選擇 `never`。如果你希望 bot 的行為與 terminal 一致，而且你在 terminal 中已經仰賴自動 reviewer，請保留 `on-request`。只有對你完全信任的專案與 prompt 才選擇 `danger-full-access`。
 
 **檢查 session 中發生了什麼**
 

@@ -444,7 +444,7 @@ https://api.telegram.org/bot<BOT_TOKEN>/getUpdates
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Codex の毎回の実行時に渡す approval policy（<code>-c approval_policy=…</code>）。<code>~/.codex/config.toml</code> の設定を上書きします。既定: <code>never</code>。これは Codex が sandbox を超える許可を<i>求める</i>ことが決してないという意味で、sandbox がブロックする操作はすぐに失敗します。sandbox の制限を解除するものでは<b>ありません</b>。<code>on-request</code> にすると Codex は escalation を要求できるようになり、その可否は Codex 設定の <code>approvals_reviewer</code> が判断します。このアプリが approval prompt を Telegram に転送することはありません。FAQ の <i>「…Telegram からだと Codex がブランチの作成…できないのはなぜですか？」</i> を参照してください。</td>
+    <td>Codex の毎回の実行時に渡す approval policy（<code>-c approval_policy=…</code>）。<code>~/.codex/config.toml</code> の設定を上書きします。既定: <code>on-request</code>。これは Codex が sandbox を超える escalation を要求できる設定で、その可否は Codex 設定の <code>approvals_reviewer</code> が判断します。このアプリが approval prompt を Telegram に転送することはありません。reviewer が設定されていない場合は承認する主体がないため、ブロックされた操作は引き続き失敗します。<code>never</code> は Codex が sandbox を超える許可を<i>求める</i>ことが決してないという意味で、sandbox がブロックする操作はすぐに失敗します。どちらの値も sandbox の制限を解除するものでは<b>ありません</b>。FAQ の <i>「…Telegram からだと Codex がブランチの作成…できないのはなぜですか？」</i> を参照してください。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -562,7 +562,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -749,7 +749,7 @@ package version は Git tag から導出されます。
 
 sandbox 自体は同じでも、このアプリは Codex を固定の policy で実行しており、実際にはターミナルよりも厳しくなるためです。
 
-このアプリは Codex を実行するたびに `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` を渡し、`~/.codex/config.toml` の設定を**上書き**します。既定値は `never` と `workspace-write` です。
+このアプリは Codex を実行するたびに `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` を渡し、`~/.codex/config.toml` の設定を**上書き**します。既定値は `on-request` と `workspace-write` です。
 
 **`workspace-write` で許可されること**
 
@@ -773,17 +773,17 @@ sandbox 自体は同じでも、このアプリは Codex を固定の policy で
 
 **ターミナルでこの問題が起きない理由**
 
-対話的な `codex` session も通常は同じ `workspace-write` sandbox で動きますが、`approval_policy=on-request` が使われます。コマンドがそれ以上の権限（`.git` への書き込み、ダウンロード、プロジェクト外の cache など）を必要とすると、Codex は escalation request を付けてそのコマンドを再実行します。`~/.codex/config.toml` で自動 reviewer（例: `approvals_reviewer = "guardian_subagent"`）を設定している場合、その reviewer が request を承認または拒否するため、prompt は一切表示されません。つまりターミナルは実際には sandbox を*超えて*いて、それを静かに行っているだけです。`never` ではその経路自体が存在しません。
+対話的な `codex` session も通常は同じ `workspace-write` sandbox で動きますが、`approval_policy=on-request` が使われます。コマンドがそれ以上の権限（`.git` への書き込み、ダウンロード、プロジェクト外の cache など）を必要とすると、Codex は escalation request を付けてそのコマンドを再実行します。`~/.codex/config.toml` で自動 reviewer（例: `approvals_reviewer = "guardian_subagent"`）を設定している場合、その reviewer が request を承認または拒否するため、prompt は一切表示されません。つまりターミナルは実際には sandbox を*超えて*いて、それを静かに行っているだけです。`never` ではその経路自体が存在しません。既定の `on-request` では経路はありますが、reviewer が設定されている場合に限られます。
 
 **設定の選び方**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram での prompt | sandbox を超えられるか |
 |---|---|---|
-| `never` + `workspace-write`（既定） | なし | いいえ。ブロックされた操作は失敗します。 |
-| `on-request` + `workspace-write` | なし（このアプリは prompt を転送しません） | Codex 設定に request を承認する `approvals_reviewer` がある場合のみ。ない場合は誰も承認できないため、承認されないものと考えてください。 |
+| `never` + `workspace-write` | なし | いいえ。ブロックされた操作は失敗します。 |
+| `on-request` + `workspace-write`（既定） | なし（このアプリは prompt を転送しません） | Codex 設定に request を承認する `approvals_reviewer` がある場合のみ。ない場合は誰も承認できないため、承認されないものと考えてください。 |
 | `never` + `danger-full-access` | なし | sandbox はありません。Codex はあなたのユーザーアカウントができることを何でも実行できます。 |
 
-`on-request` は `never` より Codex の権限を狭めるのではなく、*広げます*: sandbox は同じで、reviewer が同意すればそこから抜け出す手段が加わります。bot をターミナルと同じように動かしたく、すでにそこで自動 reviewer を使っている場合は `on-request` を選んでください。`danger-full-access` は、完全に信頼できるプロジェクトと prompt に対してのみ選んでください。
+`on-request`（既定）は `never` より Codex の権限を狭めるのではなく、*広げます*: sandbox は同じで、reviewer が同意すればそこから抜け出す手段が加わります。ブロックされた操作を、escalation を要求せずにすぐ失敗させたい場合は `never` を選んでください。bot をターミナルと同じように動かしたく、すでにそこで自動 reviewer を使っている場合は `on-request` のままにしてください。`danger-full-access` は、完全に信頼できるプロジェクトと prompt に対してのみ選んでください。
 
 **session で何が起きたかを確認する**
 

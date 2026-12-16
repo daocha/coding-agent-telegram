@@ -440,7 +440,7 @@ Hiện tại bot chấp nhận:
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Approval policy truyền cho Codex ở mỗi lần chạy (<code>-c approval_policy=…</code>). Nó ghi đè <code>~/.codex/config.toml</code>. Mặc định: <code>never</code>, nghĩa là Codex không bao giờ <i>xin</i> vượt ra ngoài sandbox, nên mọi thao tác bị sandbox chặn sẽ thất bại ngay lập tức. Nó <b>không</b> gỡ bỏ bất kỳ giới hạn nào của sandbox. <code>on-request</code> cho phép Codex yêu cầu escalation, yêu cầu này sau đó được quyết định bởi <code>approvals_reviewer</code> trong cấu hình Codex của bạn; app này không bao giờ chuyển tiếp các yêu cầu approval sang Telegram. Xem <i>"Vì sao Codex không thể tạo branch…"</i> trong FAQ.</td>
+    <td>Approval policy truyền cho Codex ở mỗi lần chạy (<code>-c approval_policy=…</code>). Nó ghi đè <code>~/.codex/config.toml</code>. Mặc định: <code>on-request</code>, cho phép Codex yêu cầu escalation vượt ra ngoài sandbox, yêu cầu này sau đó được quyết định bởi <code>approvals_reviewer</code> trong cấu hình Codex của bạn; app này không bao giờ chuyển tiếp các yêu cầu approval sang Telegram. Nếu không cấu hình reviewer nào, không có gì phê duyệt yêu cầu, nên các thao tác bị chặn vẫn thất bại. <code>never</code> nghĩa là Codex không bao giờ <i>xin</i> vượt ra ngoài sandbox, nên mọi thao tác bị sandbox chặn sẽ thất bại ngay lập tức. Cả hai giá trị đều <b>không</b> gỡ bỏ bất kỳ giới hạn nào của sandbox. Xem <i>"Vì sao Codex không thể tạo branch…"</i> trong FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -558,7 +558,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -745,7 +745,7 @@ Phiên bản package được suy ra từ Git tags.
 
 Vì app này chạy Codex với một policy cố định, trên thực tế chặt chẽ hơn terminal của bạn, dù bản thân sandbox là như nhau.
 
-Ở mỗi lần chạy Codex, app này truyền `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, thứ này **ghi đè** mọi giá trị trong `~/.codex/config.toml`. Giá trị mặc định là `never` và `workspace-write`.
+Ở mỗi lần chạy Codex, app này truyền `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, thứ này **ghi đè** mọi giá trị trong `~/.codex/config.toml`. Giá trị mặc định là `on-request` và `workspace-write`.
 
 **`workspace-write` cho phép những gì**
 
@@ -769,17 +769,17 @@ Vì app này chạy Codex với một policy cố định, trên thực tế ch�
 
 **Vì sao terminal của bạn không gặp vấn đề này**
 
-Một session `codex` tương tác thường chạy với cùng sandbox `workspace-write`, nhưng với `approval_policy=on-request`. Khi một lệnh cần nhiều hơn (ghi vào `.git`, tải xuống, cache nằm ngoài project), Codex chạy lại lệnh đó kèm một yêu cầu escalation. Nếu `~/.codex/config.toml` của bạn đặt một reviewer tự động, ví dụ `approvals_reviewer = "guardian_subagent"`, reviewer đó sẽ chấp thuận hoặc từ chối yêu cầu và bạn không bao giờ thấy prompt nào. Vậy nên terminal *thực sự* vượt ra ngoài sandbox; chỉ là nó làm việc đó một cách lặng lẽ. Với `never`, con đường đó không tồn tại.
+Một session `codex` tương tác thường chạy với cùng sandbox `workspace-write`, nhưng với `approval_policy=on-request`. Khi một lệnh cần nhiều hơn (ghi vào `.git`, tải xuống, cache nằm ngoài project), Codex chạy lại lệnh đó kèm một yêu cầu escalation. Nếu `~/.codex/config.toml` của bạn đặt một reviewer tự động, ví dụ `approvals_reviewer = "guardian_subagent"`, reviewer đó sẽ chấp thuận hoặc từ chối yêu cầu và bạn không bao giờ thấy prompt nào. Vậy nên terminal *thực sự* vượt ra ngoài sandbox; chỉ là nó làm việc đó một cách lặng lẽ. Với `never`, con đường đó không tồn tại. Với `on-request` mặc định, con đường đó tồn tại, nhưng chỉ khi đã cấu hình reviewer.
 
 **Chọn cấu hình**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Prompt trong Telegram | Có thể vượt ra ngoài sandbox? |
 |---|---|---|
-| `never` + `workspace-write` (mặc định) | Không có | Không. Các thao tác bị chặn sẽ thất bại. |
-| `on-request` + `workspace-write` | Không có (app này không chuyển tiếp prompt) | Chỉ khi cấu hình Codex của bạn có một `approvals_reviewer` chấp thuận yêu cầu. Nếu không có, không ai có thể chấp thuận, nên hãy coi như không được chấp thuận. |
+| `never` + `workspace-write` | Không có | Không. Các thao tác bị chặn sẽ thất bại. |
+| `on-request` + `workspace-write` (mặc định) | Không có (app này không chuyển tiếp prompt) | Chỉ khi cấu hình Codex của bạn có một `approvals_reviewer` chấp thuận yêu cầu. Nếu không có, không ai có thể chấp thuận, nên hãy coi như không được chấp thuận. |
 | `never` + `danger-full-access` | Không có | Không có sandbox nào. Codex có thể làm mọi thứ mà tài khoản người dùng của bạn làm được. |
 
-`on-request` cho Codex phạm vi *rộng hơn* `never`, chứ không hẹp hơn: cùng sandbox, cộng thêm một lối thoát khỏi nó khi reviewer đồng ý. Chọn `on-request` nếu bạn muốn bot hoạt động giống terminal của mình và bạn vốn đã dựa vào một reviewer tự động ở đó. Chỉ chọn `danger-full-access` cho những project và prompt mà bạn hoàn toàn tin tưởng.
+`on-request` (mặc định) cho Codex phạm vi *rộng hơn* `never`, chứ không hẹp hơn: cùng sandbox, cộng thêm một lối thoát khỏi nó khi reviewer đồng ý. Chọn `never` nếu bạn muốn các thao tác bị chặn thất bại ngay lập tức mà không bao giờ yêu cầu escalation. Giữ `on-request` nếu bạn muốn bot hoạt động giống terminal của mình và bạn vốn đã dựa vào một reviewer tự động ở đó. Chỉ chọn `danger-full-access` cho những project và prompt mà bạn hoàn toàn tin tưởng.
 
 **Kiểm tra điều gì đã xảy ra trong một session**
 

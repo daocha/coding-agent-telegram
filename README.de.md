@@ -444,7 +444,7 @@ Der Bot akzeptiert derzeit:
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Freigaberichtlinie, die bei jedem Lauf an Codex übergeben wird (<code>-c approval_policy=…</code>). Sie überschreibt <code>~/.codex/config.toml</code>. Standard: <code>never</code>, d. h. Codex <i>fragt</i> nie danach, über die Sandbox hinauszugehen, sodass alles, was die Sandbox blockiert, sofort fehlschlägt. Es hebt <b>keine</b> Sandbox-Einschränkung auf. <code>on-request</code> erlaubt Codex, eine Eskalation anzufordern, über die dann der <code>approvals_reviewer</code> in deiner Codex-Konfiguration entscheidet; diese App leitet Freigabe-Prompts nie an Telegram weiter. Siehe <i>„Warum kann Codex über Telegram keinen Branch erstellen…“</i> in der FAQ.</td>
+    <td>Freigaberichtlinie, die bei jedem Lauf an Codex übergeben wird (<code>-c approval_policy=…</code>). Sie überschreibt <code>~/.codex/config.toml</code>. Standard: <code>on-request</code>, das Codex erlaubt, eine Eskalation über die Sandbox hinaus anzufordern, über die der <code>approvals_reviewer</code> in deiner Codex-Konfiguration entscheidet; diese App leitet Freigabe-Prompts nie an Telegram weiter. Ist kein Reviewer konfiguriert, kann nichts die Anfrage genehmigen, sodass blockierte Aktionen trotzdem fehlschlagen. <code>never</code> bedeutet, dass Codex nie <i>fragt</i>, über die Sandbox hinauszugehen, sodass alles, was die Sandbox blockiert, sofort fehlschlägt. Keiner der beiden Werte hebt <b>irgendeine</b> Sandbox-Einschränkung auf. Siehe <i>„Warum kann Codex über Telegram keinen Branch erstellen…“</i> in der FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -564,7 +564,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -755,7 +755,7 @@ Paketversionen werden aus Git-Tags abgeleitet.
 
 Weil diese App Codex mit einer festen Richtlinie ausführt, die in der Praxis strenger ist als dein Terminal, obwohl die Sandbox selbst dieselbe ist.
 
-Bei jedem Codex-Lauf übergibt diese App `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, was alles in `~/.codex/config.toml` **überschreibt**. Die Standardwerte sind `never` und `workspace-write`.
+Bei jedem Codex-Lauf übergibt diese App `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, was alles in `~/.codex/config.toml` **überschreibt**. Die Standardwerte sind `on-request` und `workspace-write`.
 
 **Was `workspace-write` erlaubt**
 
@@ -779,17 +779,17 @@ Bei jedem Codex-Lauf übergibt diese App `-c approval_policy=$CODEX_APPROVAL_POL
 
 **Warum dein Terminal nicht darauf stößt**
 
-Eine interaktive `codex`-Sitzung läuft normalerweise mit derselben `workspace-write`-Sandbox, aber mit `approval_policy=on-request`. Braucht ein Befehl mehr (einen Schreibzugriff auf `.git`, einen Download, einen Cache außerhalb des Projekts), führt Codex ihn mit einer Eskalationsanfrage erneut aus. Wenn deine `~/.codex/config.toml` einen automatischen Reviewer festlegt, zum Beispiel `approvals_reviewer = "guardian_subagent"`, genehmigt oder verweigert dieser Reviewer die Anfrage, und du siehst nie einen Prompt. Das Terminal geht also *sehr wohl* über die Sandbox hinaus; es tut das nur stillschweigend. Unter `never` gibt es diesen Weg nicht.
+Eine interaktive `codex`-Sitzung läuft normalerweise mit derselben `workspace-write`-Sandbox, aber mit `approval_policy=on-request`. Braucht ein Befehl mehr (einen Schreibzugriff auf `.git`, einen Download, einen Cache außerhalb des Projekts), führt Codex ihn mit einer Eskalationsanfrage erneut aus. Wenn deine `~/.codex/config.toml` einen automatischen Reviewer festlegt, zum Beispiel `approvals_reviewer = "guardian_subagent"`, genehmigt oder verweigert dieser Reviewer die Anfrage, und du siehst nie einen Prompt. Das Terminal geht also *sehr wohl* über die Sandbox hinaus; es tut das nur stillschweigend. Unter `never` gibt es diesen Weg nicht. Unter dem Standard `on-request` gibt es ihn, aber nur, wenn ein Reviewer konfiguriert ist.
 
 **Eine Einstellung wählen**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Prompts in Telegram | Kann über die Sandbox hinausgehen? |
 |---|---|---|
-| `never` + `workspace-write` (Standard) | Keine | Nein. Blockierte Aktionen schlagen fehl. |
-| `on-request` + `workspace-write` | Keine (diese App leitet keine Prompts weiter) | Nur wenn deine Codex-Konfiguration einen `approvals_reviewer` hat, der die Anfrage genehmigt. Ohne ihn kann nichts die Anfrage genehmigen, betrachte sie also als nicht genehmigt. |
+| `never` + `workspace-write` | Keine | Nein. Blockierte Aktionen schlagen fehl. |
+| `on-request` + `workspace-write` (Standard) | Keine (diese App leitet keine Prompts weiter) | Nur wenn deine Codex-Konfiguration einen `approvals_reviewer` hat, der die Anfrage genehmigt. Ohne ihn kann nichts die Anfrage genehmigen, betrachte sie also als nicht genehmigt. |
 | `never` + `danger-full-access` | Keine | Es gibt keine Sandbox. Codex kann alles, was dein Benutzerkonto kann. |
 
-`on-request` gibt Codex *mehr* Spielraum als `never`, nicht weniger: dieselbe Sandbox, plus einen Weg hinaus, wenn der Reviewer zustimmt. Wähle `on-request`, wenn sich der Bot wie dein Terminal verhalten soll und du dich dort bereits auf einen automatischen Reviewer verlässt. Wähle `danger-full-access` nur für Projekte und Prompts, denen du voll vertraust.
+`on-request` (Standard) gibt Codex *mehr* Spielraum als `never`, nicht weniger: dieselbe Sandbox, plus einen Weg hinaus, wenn der Reviewer zustimmt. Wähle `never`, wenn blockierte Aktionen sofort fehlschlagen sollen, ohne je eine Eskalation anzufordern. Behalte `on-request`, wenn sich der Bot wie dein Terminal verhalten soll und du dich dort bereits auf einen automatischen Reviewer verlässt. Wähle `danger-full-access` nur für Projekte und Prompts, denen du voll vertraust.
 
 **Prüfen, was in einer Sitzung passiert ist**
 

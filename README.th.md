@@ -440,7 +440,7 @@ https://api.telegram.org/bot<BOT_TOKEN>/getUpdates
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>approval policy ที่ส่งให้ Codex ทุกครั้งที่รัน (<code>-c approval_policy=…</code>) โดยจะ override <code>~/.codex/config.toml</code> ค่าเริ่มต้น: <code>never</code> ซึ่งหมายความว่า Codex จะไม่ <i>ขอ</i> สิทธิ์เกินกว่า sandbox เลย ดังนั้นทุกอย่างที่ sandbox บล็อกจะล้มเหลวทันที ค่านี้ <b>ไม่ได้</b> ปลดข้อจำกัดใดๆ ของ sandbox <code>on-request</code> จะให้ Codex ขอ escalation ได้ ซึ่งจะถูกตัดสินโดย <code>approvals_reviewer</code> ใน Codex config ของคุณ แอปนี้ไม่เคยส่งต่อ approval prompt ไปที่ Telegram ดู <i>"ทำไม Codex ถึงสร้าง branch…"</i> ใน FAQ</td>
+    <td>approval policy ที่ส่งให้ Codex ทุกครั้งที่รัน (<code>-c approval_policy=…</code>) โดยจะ override <code>~/.codex/config.toml</code> ค่าเริ่มต้น: <code>on-request</code> ซึ่งจะให้ Codex ขอ escalation เกินกว่า sandbox ได้ ซึ่งจะถูกตัดสินโดย <code>approvals_reviewer</code> ใน Codex config ของคุณ แอปนี้ไม่เคยส่งต่อ approval prompt ไปที่ Telegram ถ้าไม่ได้ตั้งค่า reviewer จะไม่มีใครอนุมัติคำขอ ดังนั้น action ที่ถูกบล็อกจึงยังล้มเหลวอยู่ <code>never</code> หมายความว่า Codex จะไม่ <i>ขอ</i> สิทธิ์เกินกว่า sandbox เลย ดังนั้นทุกอย่างที่ sandbox บล็อกจะล้มเหลวทันที ทั้งสองค่า <b>ไม่ได้</b> ปลดข้อจำกัดใดๆ ของ sandbox ดู <i>"ทำไม Codex ถึงสร้าง branch…"</i> ใน FAQ</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -564,7 +564,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -751,7 +751,7 @@ log จะถูกเขียน **ทั้งไปที่ stdout แล�
 
 เพราะแอปนี้รัน Codex ด้วย policy ที่กำหนดตายตัว ซึ่งในทางปฏิบัติเข้มงวดกว่า terminal ของคุณ แม้ว่าตัว sandbox จะเหมือนกันก็ตาม
 
-ทุกครั้งที่รัน Codex แอปนี้จะส่ง `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` ซึ่งจะ **override** ค่าใดๆ ที่อยู่ใน `~/.codex/config.toml` ค่าเริ่มต้นคือ `never` และ `workspace-write`
+ทุกครั้งที่รัน Codex แอปนี้จะส่ง `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` ซึ่งจะ **override** ค่าใดๆ ที่อยู่ใน `~/.codex/config.toml` ค่าเริ่มต้นคือ `on-request` และ `workspace-write`
 
 **`workspace-write` อนุญาตอะไรบ้าง**
 
@@ -775,17 +775,17 @@ log จะถูกเขียน **ทั้งไปที่ stdout แล�
 
 **ทำไม terminal ของคุณถึงไม่เจอปัญหานี้**
 
-session `codex` แบบ interactive ปกติจะรันด้วย sandbox `workspace-write` เดียวกัน แต่ใช้ `approval_policy=on-request` เมื่อคำสั่งต้องการสิทธิ์มากกว่านั้น (เขียนลง `.git`, ดาวน์โหลด, cache นอก project) Codex จะรันคำสั่งนั้นใหม่พร้อม escalation request ถ้า `~/.codex/config.toml` ของคุณตั้งค่า reviewer อัตโนมัติไว้ เช่น `approvals_reviewer = "guardian_subagent"` reviewer ตัวนั้นจะอนุมัติหรือปฏิเสธ request ให้ และคุณจะไม่เห็น prompt เลย ดังนั้น terminal *ก็* ออกไปนอก sandbox จริงๆ เพียงแต่ทำแบบเงียบๆ ภายใต้ `never` เส้นทางนี้ไม่มีอยู่เลย
+session `codex` แบบ interactive ปกติจะรันด้วย sandbox `workspace-write` เดียวกัน แต่ใช้ `approval_policy=on-request` เมื่อคำสั่งต้องการสิทธิ์มากกว่านั้น (เขียนลง `.git`, ดาวน์โหลด, cache นอก project) Codex จะรันคำสั่งนั้นใหม่พร้อม escalation request ถ้า `~/.codex/config.toml` ของคุณตั้งค่า reviewer อัตโนมัติไว้ เช่น `approvals_reviewer = "guardian_subagent"` reviewer ตัวนั้นจะอนุมัติหรือปฏิเสธ request ให้ และคุณจะไม่เห็น prompt เลย ดังนั้น terminal *ก็* ออกไปนอก sandbox จริงๆ เพียงแต่ทำแบบเงียบๆ ภายใต้ `never` เส้นทางนี้ไม่มีอยู่เลย ส่วน `on-request` ซึ่งเป็นค่าเริ่มต้นจะมีเส้นทางนี้ แต่ต้องตั้งค่า reviewer ไว้เท่านั้น
 
 **การเลือกค่าที่เหมาะสม**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | prompt ใน Telegram | ออกไปนอก sandbox ได้หรือไม่? |
 |---|---|---|
-| `never` + `workspace-write` (ค่าเริ่มต้น) | ไม่มี | ไม่ได้ action ที่ถูกบล็อกจะล้มเหลว |
-| `on-request` + `workspace-write` | ไม่มี (แอปนี้ไม่ส่งต่อ prompt) | ได้เฉพาะเมื่อ Codex config ของคุณมี `approvals_reviewer` ที่อนุมัติ request นั้น ถ้าไม่มี ก็ไม่มีใครอนุมัติได้ ให้ถือว่าไม่ได้รับอนุมัติ |
+| `never` + `workspace-write` | ไม่มี | ไม่ได้ action ที่ถูกบล็อกจะล้มเหลว |
+| `on-request` + `workspace-write` (ค่าเริ่มต้น) | ไม่มี (แอปนี้ไม่ส่งต่อ prompt) | ได้เฉพาะเมื่อ Codex config ของคุณมี `approvals_reviewer` ที่อนุมัติ request นั้น ถ้าไม่มี ก็ไม่มีใครอนุมัติได้ ให้ถือว่าไม่ได้รับอนุมัติ |
 | `never` + `danger-full-access` | ไม่มี | ไม่มี sandbox เลย Codex ทำได้ทุกอย่างที่บัญชีผู้ใช้ของคุณทำได้ |
 
-`on-request` ให้ Codex เข้าถึงได้ *มากกว่า* `never` ไม่ใช่น้อยกว่า: sandbox เหมือนเดิม แต่มีทางออกจาก sandbox เมื่อ reviewer เห็นด้วย เลือก `on-request` ถ้าคุณต้องการให้ bot ทำงานเหมือน terminal ของคุณ และคุณใช้ reviewer อัตโนมัติอยู่แล้วที่นั่น เลือก `danger-full-access` เฉพาะกับ project และ prompt ที่คุณไว้ใจเต็มที่เท่านั้น
+`on-request` (ค่าเริ่มต้น) ให้ Codex เข้าถึงได้ *มากกว่า* `never` ไม่ใช่น้อยกว่า: sandbox เหมือนเดิม แต่มีทางออกจาก sandbox เมื่อ reviewer เห็นด้วย เลือก `never` ถ้าคุณต้องการให้ action ที่ถูกบล็อกล้มเหลวทันทีโดยไม่เคยขอ escalation ใช้ `on-request` ต่อไปถ้าคุณต้องการให้ bot ทำงานเหมือน terminal ของคุณ และคุณใช้ reviewer อัตโนมัติอยู่แล้วที่นั่น เลือก `danger-full-access` เฉพาะกับ project และ prompt ที่คุณไว้ใจเต็มที่เท่านั้น
 
 **ตรวจสอบว่าเกิดอะไรขึ้นใน session**
 

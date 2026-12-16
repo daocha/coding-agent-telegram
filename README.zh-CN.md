@@ -446,7 +446,7 @@ bot 当前接受：
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>每次运行时传递给 Codex 的 approval policy（<code>-c approval_policy=…</code>），会覆盖 <code>~/.codex/config.toml</code> 中的设置。默认：<code>never</code>，表示 Codex 永远不会<i>请求</i>超出 sandbox 的权限，因此任何被 sandbox 阻止的操作都会立即失败。它<b>不会</b>解除任何 sandbox 限制。<code>on-request</code> 允许 Codex 请求提权（escalation），然后由你 Codex 配置中的 <code>approvals_reviewer</code> 决定是否批准；本应用永远不会把审批提示转发到 Telegram。参见常见问题中的<i>“为什么 Codex 无法创建 branch……”</i>。</td>
+    <td>每次运行时传递给 Codex 的 approval policy（<code>-c approval_policy=…</code>），会覆盖 <code>~/.codex/config.toml</code> 中的设置。默认：<code>on-request</code>，允许 Codex 请求超出 sandbox 的提权（escalation），然后由你 Codex 配置中的 <code>approvals_reviewer</code> 决定是否批准；本应用永远不会把审批提示转发到 Telegram。如果没有配置 reviewer，就没有任何主体可以批准请求，被阻止的操作仍会失败。<code>never</code> 表示 Codex 永远不会<i>请求</i>超出 sandbox 的权限，因此任何被 sandbox 阻止的操作都会立即失败。这两个值都<b>不会</b>解除任何 sandbox 限制。参见常见问题中的<i>“为什么 Codex 无法创建 branch……”</i>。</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -564,7 +564,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -751,7 +751,7 @@ log 会**同时写入 stdout 和轮转日志文件**，路径为：
 
 因为本应用以固定的策略运行 Codex，即使 sandbox 本身相同，实际效果也比你的终端更严格。
 
-每次运行 Codex 时，本应用都会传入 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`，这会**覆盖** `~/.codex/config.toml` 中的任何设置。默认值为 `never` 和 `workspace-write`。
+每次运行 Codex 时，本应用都会传入 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`，这会**覆盖** `~/.codex/config.toml` 中的任何设置。默认值为 `on-request` 和 `workspace-write`。
 
 **`workspace-write` 允许做什么**
 
@@ -775,17 +775,17 @@ log 会**同时写入 stdout 和轮转日志文件**，路径为：
 
 **为什么你的终端不会遇到这个问题**
 
-交互式 `codex` session 通常也运行在相同的 `workspace-write` sandbox 中，但使用的是 `approval_policy=on-request`。当某个命令需要更多权限（写入 `.git`、下载、使用项目之外的 cache）时，Codex 会带着提权请求重新运行它。如果你的 `~/.codex/config.toml` 设置了自动 reviewer，例如 `approvals_reviewer = "guardian_subagent"`，该 reviewer 会批准或拒绝请求，你根本看不到任何提示。所以终端*确实*会超出 sandbox，只是悄无声息地进行。在 `never` 下，这条路径并不存在。
+交互式 `codex` session 通常也运行在相同的 `workspace-write` sandbox 中，但使用的是 `approval_policy=on-request`。当某个命令需要更多权限（写入 `.git`、下载、使用项目之外的 cache）时，Codex 会带着提权请求重新运行它。如果你的 `~/.codex/config.toml` 设置了自动 reviewer，例如 `approvals_reviewer = "guardian_subagent"`，该 reviewer 会批准或拒绝请求，你根本看不到任何提示。所以终端*确实*会超出 sandbox，只是悄无声息地进行。在 `never` 下，这条路径并不存在。在默认的 `on-request` 下，这条路径存在，但仅当配置了 reviewer 时才可用。
 
 **如何选择设置**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram 中的提示 | 能否超出 sandbox？ |
 |---|---|---|
-| `never` + `workspace-write`（默认） | 无 | 否。被阻止的操作会失败。 |
-| `on-request` + `workspace-write` | 无（本应用不会转发提示） | 仅当你的 Codex 配置中有会批准该请求的 `approvals_reviewer` 时才可以。如果没有，就没有任何东西能批准它，因此应视为不会获批。 |
+| `never` + `workspace-write` | 无 | 否。被阻止的操作会失败。 |
+| `on-request` + `workspace-write`（默认） | 无（本应用不会转发提示） | 仅当你的 Codex 配置中有会批准该请求的 `approvals_reviewer` 时才可以。如果没有，就没有任何东西能批准它，因此应视为不会获批。 |
 | `never` + `danger-full-access` | 无 | 完全没有 sandbox。Codex 可以做你的用户账户能做的任何事情。 |
 
-`on-request` 给予 Codex 的权限范围比 `never` *更大*，而不是更小：同样的 sandbox，外加一条在 reviewer 同意时突破 sandbox 的途径。如果你希望 bot 的行为与终端一致，并且你在终端中已经依赖自动 reviewer，请选择 `on-request`。只有对你完全信任的项目和 prompt 才选择 `danger-full-access`。
+`on-request`（默认）给予 Codex 的权限范围比 `never` *更大*，而不是更小：同样的 sandbox，外加一条在 reviewer 同意时突破 sandbox 的途径。如果你希望被阻止的操作立即失败、绝不请求提权，请选择 `never`。如果你希望 bot 的行为与终端一致，并且你在终端中已经依赖自动 reviewer，请保留 `on-request`。只有对你完全信任的项目和 prompt 才选择 `danger-full-access`。
 
 **检查 session 中发生了什么**
 

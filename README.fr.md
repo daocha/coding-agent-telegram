@@ -444,7 +444,7 @@ Le bot accepte actuellement :
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Politique d’approbation transmise à Codex à chaque exécution (<code>-c approval_policy=…</code>). Elle remplace <code>~/.codex/config.toml</code>. Défaut : <code>never</code>, ce qui signifie que Codex ne <i>demande</i> jamais à sortir de la sandbox, donc tout ce que la sandbox bloque échoue immédiatement. Cela ne lève <b>aucune</b> restriction de la sandbox. <code>on-request</code> permet à Codex de demander une escalade, qui est alors tranchée par l’<code>approvals_reviewer</code> de votre config Codex ; cette app ne transmet jamais les demandes d’approbation à Telegram. Voir <i>« Pourquoi Codex ne peut-il pas créer de branche… »</i> dans la FAQ.</td>
+    <td>Politique d’approbation transmise à Codex à chaque exécution (<code>-c approval_policy=…</code>). Elle remplace <code>~/.codex/config.toml</code>. Défaut : <code>on-request</code>, qui permet à Codex de demander une escalade au-delà de la sandbox, tranchée par l’<code>approvals_reviewer</code> de votre config Codex ; cette app ne transmet jamais les demandes d’approbation à Telegram. Sans reviewer configuré, rien ne peut approuver la demande, donc les actions bloquées échouent quand même. <code>never</code> signifie que Codex ne <i>demande</i> jamais à sortir de la sandbox, donc tout ce que la sandbox bloque échoue immédiatement. <b>Aucune</b> des deux valeurs ne lève de restriction de la sandbox. Voir <i>« Pourquoi Codex ne peut-il pas créer de branche… »</i> dans la FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -564,7 +564,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -751,7 +751,7 @@ Les versions du paquet sont dérivées des tags Git.
 
 Parce que cette app exécute Codex avec une politique fixe qui, en pratique, est plus stricte que votre terminal, même si la sandbox elle-même est identique.
 
-À chaque exécution de Codex, cette app passe `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, ce qui **remplace** tout ce qui se trouve dans `~/.codex/config.toml`. Les valeurs par défaut sont `never` et `workspace-write`.
+À chaque exécution de Codex, cette app passe `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE`, ce qui **remplace** tout ce qui se trouve dans `~/.codex/config.toml`. Les valeurs par défaut sont `on-request` et `workspace-write`.
 
 **Ce que `workspace-write` autorise**
 
@@ -775,17 +775,17 @@ Parce que cette app exécute Codex avec une politique fixe qui, en pratique, est
 
 **Pourquoi votre terminal n'est pas concerné**
 
-Une session `codex` interactive tourne normalement avec la même sandbox `workspace-write`, mais avec `approval_policy=on-request`. Quand une commande a besoin de plus (une écriture dans `.git`, un téléchargement, un cache hors du projet), Codex la relance avec une demande d'escalade. Si votre `~/.codex/config.toml` définit un reviewer automatique, par exemple `approvals_reviewer = "guardian_subagent"`, ce reviewer approuve ou refuse la demande et vous ne voyez jamais d'invite. Le terminal sort donc *bel et bien* de la sandbox ; il le fait simplement en silence. Avec `never`, ce chemin n'existe pas.
+Une session `codex` interactive tourne normalement avec la même sandbox `workspace-write`, mais avec `approval_policy=on-request`. Quand une commande a besoin de plus (une écriture dans `.git`, un téléchargement, un cache hors du projet), Codex la relance avec une demande d'escalade. Si votre `~/.codex/config.toml` définit un reviewer automatique, par exemple `approvals_reviewer = "guardian_subagent"`, ce reviewer approuve ou refuse la demande et vous ne voyez jamais d'invite. Le terminal sort donc *bel et bien* de la sandbox ; il le fait simplement en silence. Avec `never`, ce chemin n'existe pas. Avec `on-request` (le défaut), il existe, mais seulement si un reviewer est configuré.
 
 **Choisir un réglage**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Invites dans Telegram | Peut sortir de la sandbox ? |
 |---|---|---|
-| `never` + `workspace-write` (défaut) | Aucune | Non. Les actions bloquées échouent. |
-| `on-request` + `workspace-write` | Aucune (cette app ne transmet pas les invites) | Seulement si votre config Codex a un `approvals_reviewer` qui approuve la demande. Sans cela, rien ne peut l'approuver : considérez-la donc comme non approuvée. |
+| `never` + `workspace-write` | Aucune | Non. Les actions bloquées échouent. |
+| `on-request` + `workspace-write` (défaut) | Aucune (cette app ne transmet pas les invites) | Seulement si votre config Codex a un `approvals_reviewer` qui approuve la demande. Sans cela, rien ne peut l'approuver : considérez-la donc comme non approuvée. |
 | `never` + `danger-full-access` | Aucune | Il n'y a pas de sandbox. Codex peut faire tout ce que votre compte utilisateur peut faire. |
 
-`on-request` donne à Codex *plus* de latitude que `never`, pas moins : même sandbox, plus une porte de sortie quand le reviewer est d'accord. Choisissez `on-request` si vous voulez que le bot se comporte comme votre terminal et que vous comptez déjà sur un reviewer automatique de ce côté-là. Choisissez `danger-full-access` uniquement pour des projets et des prompts en lesquels vous avez entièrement confiance.
+`on-request` (le défaut) donne à Codex *plus* de latitude que `never`, pas moins : même sandbox, plus une porte de sortie quand le reviewer est d'accord. Choisissez `never` si vous voulez que les actions bloquées échouent immédiatement sans jamais demander d'escalade. Gardez `on-request` si vous voulez que le bot se comporte comme votre terminal et que vous comptez déjà sur un reviewer automatique de ce côté-là. Choisissez `danger-full-access` uniquement pour des projets et des prompts en lesquels vous avez entièrement confiance.
 
 **Vérifier ce qui s'est passé dans une session**
 

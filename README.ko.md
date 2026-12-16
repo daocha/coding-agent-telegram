@@ -442,7 +442,7 @@ https://api.telegram.org/bot<BOT_TOKEN>/getUpdates
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Codex 를 실행할 때마다 전달하는 approval policy 입니다 (<code>-c approval_policy=…</code>). <code>~/.codex/config.toml</code> 의 설정을 덮어씁니다. 기본값: <code>never</code>. 이는 Codex 가 sandbox 를 넘어서는 권한을 절대 <i>요청</i> 하지 않는다는 뜻이므로, sandbox 가 차단하는 동작은 즉시 실패합니다. sandbox 제한을 해제하는 것은 <b>아닙니다</b>. <code>on-request</code> 로 설정하면 Codex 가 escalation 을 요청할 수 있으며, 승인 여부는 Codex 설정의 <code>approvals_reviewer</code> 가 결정합니다. 이 앱은 approval prompt 를 Telegram 으로 전달하지 않습니다. FAQ 의 <i>"…왜 Telegram 에서는 Codex 가 브랜치 생성…하지 못하나요?"</i> 를 참고하세요.</td>
+    <td>Codex 를 실행할 때마다 전달하는 approval policy 입니다 (<code>-c approval_policy=…</code>). <code>~/.codex/config.toml</code> 의 설정을 덮어씁니다. 기본값: <code>on-request</code>. 이는 Codex 가 sandbox 를 넘어 escalation 을 요청할 수 있게 하며, 승인 여부는 Codex 설정의 <code>approvals_reviewer</code> 가 결정합니다. 이 앱은 approval prompt 를 Telegram 으로 전달하지 않습니다. reviewer 가 설정되어 있지 않으면 승인할 주체가 없으므로 차단된 동작은 여전히 실패합니다. <code>never</code> 는 Codex 가 sandbox 를 넘어서는 권한을 절대 <i>요청</i> 하지 않는다는 뜻이므로, sandbox 가 차단하는 동작은 즉시 실패합니다. 어느 값도 sandbox 제한을 해제하지 <b>않습니다</b>. FAQ 의 <i>"…왜 Telegram 에서는 Codex 가 브랜치 생성…하지 못하나요?"</i> 를 참고하세요.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -560,7 +560,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -747,7 +747,7 @@ package version 은 Git tag 에서 파생됩니다.
 
 sandbox 자체는 같지만, 이 앱은 Codex 를 고정된 policy 로 실행하기 때문에 실제로는 터미널보다 더 엄격하게 동작합니다.
 
-이 앱은 Codex 를 실행할 때마다 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` 를 전달하며, 이 값은 `~/.codex/config.toml` 의 설정을 **덮어씁니다**. 기본값은 `never` 와 `workspace-write` 입니다.
+이 앱은 Codex 를 실행할 때마다 `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` 를 전달하며, 이 값은 `~/.codex/config.toml` 의 설정을 **덮어씁니다**. 기본값은 `on-request` 와 `workspace-write` 입니다.
 
 **`workspace-write` 에서 허용되는 것**
 
@@ -771,17 +771,17 @@ sandbox 자체는 같지만, 이 앱은 Codex 를 고정된 policy 로 실행하
 
 **터미널에서는 왜 이런 문제가 없나요**
 
-대화형 `codex` session 도 보통 같은 `workspace-write` sandbox 로 실행되지만, `approval_policy=on-request` 를 사용합니다. 명령에 더 많은 권한(`.git` 쓰기, 다운로드, 프로젝트 밖의 cache 등)이 필요하면 Codex 는 escalation request 와 함께 그 명령을 다시 실행합니다. `~/.codex/config.toml` 에 자동 reviewer 가 설정되어 있다면(예: `approvals_reviewer = "guardian_subagent"`), 그 reviewer 가 request 를 승인하거나 거부하므로 prompt 가 전혀 보이지 않습니다. 즉 터미널은 실제로 sandbox 를 *넘어서* 동작하고 있으며, 단지 조용히 그렇게 할 뿐입니다. `never` 에서는 이 경로 자체가 존재하지 않습니다.
+대화형 `codex` session 도 보통 같은 `workspace-write` sandbox 로 실행되지만, `approval_policy=on-request` 를 사용합니다. 명령에 더 많은 권한(`.git` 쓰기, 다운로드, 프로젝트 밖의 cache 등)이 필요하면 Codex 는 escalation request 와 함께 그 명령을 다시 실행합니다. `~/.codex/config.toml` 에 자동 reviewer 가 설정되어 있다면(예: `approvals_reviewer = "guardian_subagent"`), 그 reviewer 가 request 를 승인하거나 거부하므로 prompt 가 전혀 보이지 않습니다. 즉 터미널은 실제로 sandbox 를 *넘어서* 동작하고 있으며, 단지 조용히 그렇게 할 뿐입니다. `never` 에서는 이 경로 자체가 존재하지 않습니다. 기본값인 `on-request` 에서는 경로가 존재하지만 reviewer 가 설정되어 있을 때만 동작합니다.
 
 **설정 선택하기**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Telegram 의 prompt | sandbox 를 넘어설 수 있나요? |
 |---|---|---|
-| `never` + `workspace-write` (기본값) | 없음 | 아니요. 차단된 동작은 실패합니다. |
-| `on-request` + `workspace-write` | 없음 (이 앱은 prompt 를 전달하지 않음) | Codex 설정에 request 를 승인하는 `approvals_reviewer` 가 있을 때만 가능합니다. 없다면 아무도 승인할 수 없으므로 승인되지 않는 것으로 보면 됩니다. |
+| `never` + `workspace-write` | 없음 | 아니요. 차단된 동작은 실패합니다. |
+| `on-request` + `workspace-write` (기본값) | 없음 (이 앱은 prompt 를 전달하지 않음) | Codex 설정에 request 를 승인하는 `approvals_reviewer` 가 있을 때만 가능합니다. 없다면 아무도 승인할 수 없으므로 승인되지 않는 것으로 보면 됩니다. |
 | `never` + `danger-full-access` | 없음 | sandbox 가 없습니다. Codex 는 사용자 계정이 할 수 있는 모든 것을 할 수 있습니다. |
 
-`on-request` 는 `never` 보다 Codex 의 권한을 줄이는 것이 아니라 *늘립니다*: sandbox 는 같고, reviewer 가 동의하면 sandbox 밖으로 나갈 수 있는 길이 추가됩니다. bot 이 터미널과 똑같이 동작하길 원하고 이미 터미널에서 자동 reviewer 를 사용하고 있다면 `on-request` 를 선택하세요. `danger-full-access` 는 완전히 신뢰하는 프로젝트와 prompt 에만 사용하세요.
+`on-request` (기본값) 는 `never` 보다 Codex 의 권한을 줄이는 것이 아니라 *늘립니다*: sandbox 는 같고, reviewer 가 동의하면 sandbox 밖으로 나갈 수 있는 길이 추가됩니다. 차단된 동작이 escalation 을 요청하지 않고 즉시 실패하길 원하면 `never` 를 선택하세요. bot 이 터미널과 똑같이 동작하길 원하고 이미 터미널에서 자동 reviewer 를 사용하고 있다면 `on-request` 를 유지하세요. `danger-full-access` 는 완전히 신뢰하는 프로젝트와 prompt 에만 사용하세요.
 
 **session 에서 무슨 일이 있었는지 확인하기**
 

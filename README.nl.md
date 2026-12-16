@@ -444,7 +444,7 @@ De bot accepteert momenteel:
   </tr>
   <tr>
     <td width="332"><code>CODEX_APPROVAL_POLICY</code></td>
-    <td>Goedkeuringsbeleid dat bij elke run aan Codex wordt doorgegeven (<code>-c approval_policy=…</code>). Het overschrijft <code>~/.codex/config.toml</code>. Standaard: <code>never</code>, wat betekent dat Codex nooit <i>vraagt</i> om buiten de sandbox te gaan, zodat alles wat de sandbox blokkeert meteen mislukt. Het heft <b>geen enkele</b> sandboxbeperking op. <code>on-request</code> laat Codex om een escalatie vragen, waarover vervolgens de <code>approvals_reviewer</code> in je Codex-config beslist; deze app stuurt goedkeuringsprompts nooit door naar Telegram. Zie <i>"Waarom kan Codex vanuit Telegram geen branch maken…"</i> in de FAQ.</td>
+    <td>Goedkeuringsbeleid dat bij elke run aan Codex wordt doorgegeven (<code>-c approval_policy=…</code>). Het overschrijft <code>~/.codex/config.toml</code>. Standaard: <code>on-request</code>, waarbij Codex om een escalatie buiten de sandbox vragen, waarover vervolgens de <code>approvals_reviewer</code> in je Codex-config beslist; deze app stuurt goedkeuringsprompts nooit door naar Telegram. Is er geen reviewer ingesteld, dan kan niets het verzoek goedkeuren, zodat geblokkeerde acties alsnog mislukken. <code>never</code> betekent dat Codex nooit <i>vraagt</i> om buiten de sandbox te gaan, zodat alles wat de sandbox blokkeert meteen mislukt. Geen van beide waarden heft <b>enige</b> sandboxbeperking op. Zie <i>"Waarom kan Codex vanuit Telegram geen branch maken…"</i> in de FAQ.</td>
   </tr>
   <tr>
     <td width="332"><code>CODEX_SANDBOX_MODE</code></td>
@@ -564,7 +564,7 @@ DEFAULT_AGENT_PROVIDER=codex
 CODEX_BIN=codex
 COPILOT_BIN=copilot
 CLAUDE_BIN=claude
-CODEX_APPROVAL_POLICY=never
+CODEX_APPROVAL_POLICY=on-request
 CODEX_SANDBOX_MODE=workspace-write
 CLAUDE_PERMISSION_MODE=bypassPermissions
 ENABLE_SENSITIVE_DIFF_FILTER=true
@@ -751,7 +751,7 @@ Pakketversies worden afgeleid van Git-tags.
 
 Omdat deze app Codex draait met een vast beleid dat in de praktijk strenger is dan je terminal, ook al is de sandbox zelf hetzelfde.
 
-Bij elke Codex-run geeft deze app `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` mee, wat alles in `~/.codex/config.toml` **overschrijft**. De standaardwaarden zijn `never` en `workspace-write`.
+Bij elke Codex-run geeft deze app `-c approval_policy=$CODEX_APPROVAL_POLICY -c sandbox_mode=$CODEX_SANDBOX_MODE` mee, wat alles in `~/.codex/config.toml` **overschrijft**. De standaardwaarden zijn `on-request` en `workspace-write`.
 
 **Wat `workspace-write` toestaat**
 
@@ -775,17 +775,17 @@ Bij elke Codex-run geeft deze app `-c approval_policy=$CODEX_APPROVAL_POLICY -c 
 
 **Waarom je terminal hier geen last van heeft**
 
-Een interactieve `codex`-sessie draait normaal gesproken met dezelfde `workspace-write`-sandbox, maar met `approval_policy=on-request`. Als een commando meer nodig heeft (een schrijfactie naar `.git`, een download, een cache buiten het project), voert Codex het opnieuw uit met een escalatieverzoek. Als je `~/.codex/config.toml` een automatische reviewer instelt, bijvoorbeeld `approvals_reviewer = "guardian_subagent"`, keurt die reviewer het verzoek goed of af en zie je nooit een prompt. De terminal gaat dus *wel degelijk* buiten de sandbox; hij doet het alleen ongemerkt. Onder `never` bestaat die route niet.
+Een interactieve `codex`-sessie draait normaal gesproken met dezelfde `workspace-write`-sandbox, maar met `approval_policy=on-request`. Als een commando meer nodig heeft (een schrijfactie naar `.git`, een download, een cache buiten het project), voert Codex het opnieuw uit met een escalatieverzoek. Als je `~/.codex/config.toml` een automatische reviewer instelt, bijvoorbeeld `approvals_reviewer = "guardian_subagent"`, keurt die reviewer het verzoek goed of af en zie je nooit een prompt. De terminal gaat dus *wel degelijk* buiten de sandbox; hij doet het alleen ongemerkt. Onder `never` bestaat die route niet. Onder de standaard `on-request` bestaat hij wel, maar alleen als er een reviewer is ingesteld.
 
 **Een instelling kiezen**
 
 | `CODEX_APPROVAL_POLICY` + `CODEX_SANDBOX_MODE` | Prompts in Telegram | Kan buiten de sandbox gaan? |
 |---|---|---|
-| `never` + `workspace-write` (standaard) | Geen | Nee. Geblokkeerde acties mislukken. |
-| `on-request` + `workspace-write` | Geen (deze app stuurt geen prompts door) | Alleen als je Codex-config een `approvals_reviewer` heeft die het verzoek goedkeurt. Zonder die reviewer kan niets het goedkeuren, dus beschouw het als niet goedgekeurd. |
+| `never` + `workspace-write` | Geen | Nee. Geblokkeerde acties mislukken. |
+| `on-request` + `workspace-write` (standaard) | Geen (deze app stuurt geen prompts door) | Alleen als je Codex-config een `approvals_reviewer` heeft die het verzoek goedkeurt. Zonder die reviewer kan niets het goedkeuren, dus beschouw het als niet goedgekeurd. |
 | `never` + `danger-full-access` | Geen | Er is geen sandbox. Codex kan alles wat je gebruikersaccount kan. |
 
-`on-request` geeft Codex *meer* speelruimte dan `never`, niet minder: dezelfde sandbox, plus een uitweg wanneer de reviewer akkoord gaat. Kies `on-request` als je wilt dat de bot zich gedraagt als je terminal en je daar al op een automatische reviewer vertrouwt. Kies `danger-full-access` alleen voor projecten en prompts die je volledig vertrouwt.
+`on-request` (standaard) geeft Codex *meer* speelruimte dan `never`, niet minder: dezelfde sandbox, plus een uitweg wanneer de reviewer akkoord gaat. Kies `never` als je wilt dat geblokkeerde acties meteen mislukken zonder ooit om een escalatie te vragen. Houd `on-request` als je wilt dat de bot zich gedraagt als je terminal en je daar al op een automatische reviewer vertrouwt. Kies `danger-full-access` alleen voor projecten en prompts die je volledig vertrouwt.
 
 **Nagaan wat er in een sessie is gebeurd**
 
